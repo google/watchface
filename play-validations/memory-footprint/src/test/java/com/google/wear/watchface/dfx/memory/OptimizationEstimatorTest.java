@@ -3,9 +3,11 @@ package com.google.wear.watchface.dfx.memory;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.wear.watchface.dfx.memory.DrawableResourceDetails.Bounds;
 import static com.google.wear.watchface.dfx.memory.EvaluationSettings.parseFromArguments;
+import static org.junit.Assert.assertThrows;
 
 import com.google.common.collect.ImmutableMap;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
@@ -151,6 +153,126 @@ public class OptimizationEstimatorTest {
         assertThat(char9.getHeight()).isEqualTo(20);
     }
 
+    @Test
+    public void bitmapFontLargeSize_saturatesInsteadOfOverflowingAndFailsValidation()
+            throws Exception {
+        Document document =
+                parseXml(
+                        "<?xml version=\"1.0\" encoding=\"utf-8\"?><WatchFace width=\"450\""
+                                + " height=\"450\"><BitmapFonts><BitmapFont name=\"f0\"><Character"
+                                + " name=\"0\" resource=\"char-0\" width=\"1\" height=\"1\"/>"
+                                + "</BitmapFont></BitmapFonts><Scene><PartImage x=\"0\" y=\"0\""
+                                + " width=\"500\" height=\"500\"><Image resource=\"large-img\"/>"
+                                + "</PartImage><DigitalClock x=\"0\" y=\"0\" width=\"10\""
+                                + " height=\"10\"><TimeText format=\"hh:mm\""
+                                + " hourFormat=\"SYNC_TO_DEVICE\" align=\"START\" x=\"0\" y=\"0\""
+                                + " width=\"10\" height=\"10\"><BitmapFont family=\"f0\""
+                                + " size=\"2147483647\"/></TimeText></DigitalClock></Scene>"
+                                + "</WatchFace>");
+
+        DrawableResourceDetails char0 = resDetails("char-0", 1, 1, new Bounds(0, 0, 1, 1));
+        DrawableResourceDetails largeImg =
+                DrawableResourceDetails.builder()
+                        .setName("large-img")
+                        .setNumberOfImages(200)
+                        .setWidth(500)
+                        .setHeight(500)
+                        .setBounds(new Bounds(0, 0, 500, 500))
+                        .setBiggestFrameFootprintBytes(500L * 500L * 4L)
+                        .build();
+        Map<String, DrawableResourceDetails> map =
+                ImmutableMap.of("char-0", char0, "large-img", largeImg);
+
+        MemoryFootprint footprint = WatchFaceLayoutEvaluator.evaluate(document, map, TEST_SETTINGS);
+
+        assertThat(char0.getBiggestFrameFootprintBytes()).isEqualTo(Long.MAX_VALUE);
+        assertThat(footprint.getTotalBytes()).isEqualTo(Long.MAX_VALUE);
+        assertThat(footprint.getMaxActiveBytes()).isEqualTo(Long.MAX_VALUE);
+        assertThrows(TestFailedException.class, () -> footprint.validate(TEST_SETTINGS));
+    }
+
+    @Test
+    public void multipleOverflowingResources_saturateWhenSummedWithoutWrappingNegative()
+            throws Exception {
+        Document document =
+                parseXml(
+                        "<?xml version=\"1.0\" encoding=\"utf-8\"?><WatchFace width=\"450\""
+                            + " height=\"450\"><BitmapFonts><BitmapFont name=\"f0\"><Character"
+                            + " name=\"0\" resource=\"char-0\" width=\"1\" height=\"1\"/><Character"
+                            + " name=\"1\" resource=\"char-1\" width=\"1\""
+                            + " height=\"1\"/></BitmapFont></BitmapFonts><Scene><DigitalClock"
+                            + " x=\"0\" y=\"0\" width=\"10\" height=\"10\"><TimeText"
+                            + " format=\"hh:mm\" hourFormat=\"SYNC_TO_DEVICE\" align=\"START\""
+                            + " x=\"0\" y=\"0\" width=\"10\" height=\"10\"><BitmapFont"
+                            + " family=\"f0\""
+                            + " size=\"2147483647\"/></TimeText></DigitalClock></Scene>"
+                            + "</WatchFace>");
+
+        DrawableResourceDetails char0 = resDetails("char-0", 1, 1, new Bounds(0, 0, 1, 1));
+        DrawableResourceDetails char1 = resDetails("char-1", 1, 1, new Bounds(0, 0, 1, 1));
+        Map<String, DrawableResourceDetails> map =
+                ImmutableMap.of("char-0", char0, "char-1", char1);
+
+        MemoryFootprint footprint = WatchFaceLayoutEvaluator.evaluate(document, map, TEST_SETTINGS);
+
+        assertThat(footprint.getTotalBytes()).isEqualTo(Long.MAX_VALUE);
+        assertThat(footprint.getMaxActiveBytes()).isEqualTo(Long.MAX_VALUE);
+        assertThat(footprint.getMaxAmbientBytes()).isAtLeast(0L);
+        assertThrows(TestFailedException.class, () -> footprint.validate(TEST_SETTINGS));
+    }
+
+    @Test
+    public void partImageLargeDimensions_saturatesInsteadOfOverflowing() throws Exception {
+        Document document =
+                parseXml(
+                        "<?xml version=\"1.0\" encoding=\"utf-8\"?><WatchFace width=\"450\""
+                                + " height=\"450\"><Scene><PartImage x=\"0\" y=\"0\""
+                                + " width=\"2147483647\" height=\"2147483647\"><Image"
+                                + " resource=\"img\"/></PartImage></Scene></WatchFace>");
+
+        DrawableResourceDetails img = resDetails("img", 10, 10, new Bounds(0, 0, 10, 10));
+        Map<String, DrawableResourceDetails> map = ImmutableMap.of("img", img);
+
+        MemoryFootprint footprint = WatchFaceLayoutEvaluator.evaluate(document, map, TEST_SETTINGS);
+
+        assertThat(img.getBiggestFrameFootprintBytes()).isEqualTo(Long.MAX_VALUE);
+        assertThat(footprint.getMaxActiveBytes()).isEqualTo(Long.MAX_VALUE);
+        assertThrows(TestFailedException.class, () -> footprint.validate(TEST_SETTINGS));
+    }
+
+    @Test
+    public void bitmapFontFloatSize_parsesWithoutThrowing() throws Exception {
+        Document document =
+                parseXml(
+                        "<?xml version=\"1.0\" encoding=\"utf-8\"?><WatchFace width=\"450\""
+                                + " height=\"450\"><BitmapFonts><BitmapFont name=\"f0\"><Character"
+                                + " name=\"0\" resource=\"char-0\" width=\"20\" height=\"32\"/>"
+                                + "</BitmapFont></BitmapFonts><Scene><DigitalClock x=\"0\" y=\"0\""
+                                + " width=\"100\" height=\"100\"><TimeText format=\"hh:mm\""
+                                + " hourFormat=\"SYNC_TO_DEVICE\" align=\"START\" x=\"0\" y=\"0\""
+                                + " width=\"100\" height=\"100\"><BitmapFont family=\"f0\""
+                                + " size=\"16.0\"/></TimeText></DigitalClock></Scene></WatchFace>");
+
+        DrawableResourceDetails char0 = resDetails("char-0", 20, 32, new Bounds(0, 0, 20, 32));
+        Map<String, DrawableResourceDetails> map = ImmutableMap.of("char-0", char0);
+
+        new OptimizationEstimator(document, map, TEST_SETTINGS).estimateOptimizations();
+
+        assertThat(char0.getWidth()).isEqualTo(10);
+        assertThat(char0.getHeight()).isEqualTo(16);
+        assertThat(char0.getBiggestFrameFootprintBytes()).isEqualTo(10L * 16L * 4L);
+    }
+
+    @Test
+    public void negativeFootprints_areRejected() {
+        DrawableResourceDetails img = resDetails("img", 10, 10);
+        assertThrows(
+                IllegalArgumentException.class, () -> img.setOptimizedSizeAndBytes(-1L, 10, 10));
+        assertThrows(
+                TestFailedException.class,
+                () -> new MemoryFootprint(-1L, -1L, -1L).validate(TEST_SETTINGS));
+    }
+
     DrawableResourceDetails resDetails(String name, int width, int height) {
         return DrawableResourceDetails.builder()
                 .setName(name)
@@ -178,5 +300,9 @@ public class OptimizationEstimatorTest {
                 getClass().getResourceAsStream(String.format(documentName, documentName))) {
             return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(is);
         }
+    }
+
+    private Document parseXml(String xml) throws Exception {
+        return XmlParsers.parseDocument(xml.getBytes(StandardCharsets.UTF_8));
     }
 }

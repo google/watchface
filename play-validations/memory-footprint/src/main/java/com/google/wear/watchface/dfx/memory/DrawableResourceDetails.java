@@ -20,6 +20,7 @@ import static java.lang.Math.abs;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
 
+import com.google.common.math.LongMath;
 import java.io.ByteArrayInputStream;
 import java.security.MessageDigest;
 import java.util.Formatter;
@@ -184,7 +185,8 @@ class DrawableResourceDetails {
             maxQuantizationError = max(maxQuantizationError, stats.getVisibleError());
         }
 
-        long biggestFrameMemoryFootprint = ((long) maxWidth) * maxHeight * 4;
+        long biggestFrameMemoryFootprint =
+                LongMath.saturatedMultiply(LongMath.saturatedMultiply(maxWidth, maxHeight), 4L);
         boolean canBeQuantized = (maxQuantizationError < MAX_ACCEPTABLE_QUANTIZATION_ERROR);
 
         return Optional.of(
@@ -252,7 +254,7 @@ class DrawableResourceDetails {
      * uncompressed form.
      */
     long getTotalFootprintBytes() {
-        return biggestFrameFootprintBytes * numberOfImages;
+        return LongMath.saturatedMultiply(biggestFrameFootprintBytes, numberOfImages);
     }
 
     /**
@@ -279,6 +281,10 @@ class DrawableResourceDetails {
     }
 
     public void setOptimizedSizeAndBytes(long optimizedBytes, int width, int height) {
+        if (optimizedBytes < 0) {
+            throw new IllegalArgumentException(
+                    "optimizedBytes must be non-negative: " + optimizedBytes);
+        }
         this.biggestFrameFootprintBytes = optimizedBytes;
         this.width = width;
         this.height = height;
@@ -301,9 +307,7 @@ class DrawableResourceDetails {
                 .setName(name)
                 .setNumberOfImages(1)
                 .setBiggestFrameFootprintBytes(
-                        max(
-                                biggestFrameFootprintBytes * numberOfImages,
-                                other.biggestFrameFootprintBytes * other.numberOfImages))
+                        max(getTotalFootprintBytes(), other.getTotalFootprintBytes()))
                 .build();
     }
 

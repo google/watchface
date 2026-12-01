@@ -23,6 +23,7 @@ import static java.lang.Math.ceil;
 import static java.lang.Math.floor;
 import static java.lang.Math.max;
 
+import com.google.common.math.LongMath;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -115,12 +116,14 @@ class OptimizationEstimator {
             return 0;
         }
 
-        int total = 0;
+        long total = 0;
         NodeList children = node.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
             if (child.getNodeName().equals("BitmapFont")) {
-                total += estimateIndividualBitmapFontOptimization(child, metadata);
+                total =
+                        LongMath.saturatedAdd(
+                                total, estimateIndividualBitmapFontOptimization(child, metadata));
             }
         }
         return total;
@@ -131,12 +134,14 @@ class OptimizationEstimator {
         Set<Node> nodesUsingFontFamily = metadata.bitmapFontFamilyToNodesMap.get(fontFamily);
 
         // Compute the maximum (vertical) size at which this font is requested.
-        int maxHeight = 0;
+        float maxHeight = 0f;
         if (nodesUsingFontFamily != null) {
             for (Node nodeUsingFontFamily : nodesUsingFontFamily) {
-                int size =
-                        Integer.parseInt(getNodeAttribute(nodeUsingFontFamily, "size").orElse("0"));
-                maxHeight = max(maxHeight, size);
+                float size =
+                        Float.parseFloat(getNodeAttribute(nodeUsingFontFamily, "size").orElse("0"));
+                if (!Float.isNaN(size) && size > maxHeight) {
+                    maxHeight = size;
+                }
             }
         }
 
@@ -156,7 +161,7 @@ class OptimizationEstimator {
 
             DrawableResourceDetails drawable = maybeDrawable.get();
             DrawableResourceDetails.Bounds bounds = drawable.getBounds();
-            if (bounds == null) {
+            if (bounds == null || drawable.getWidth() <= 0 || drawable.getHeight() <= 0) {
                 continue;
             }
             resourceCount++;
@@ -164,19 +169,20 @@ class OptimizationEstimator {
             // Here we assume that each glyph is scaled to the maximum requested size and that it
             // can be tightly cropped. To support this renderer will need to support an x & y
             // offset per glyph.
-            float aspectRatio = (float) drawable.getWidth() / (float) drawable.getHeight();
-            float maxWidth = maxHeight * aspectRatio;
-            float scaleX = maxWidth / (float) drawable.getWidth();
-            float scaleY = (float) maxHeight / (float) drawable.getHeight();
-            int newWidth = (int) ((float) bounds.getWidth() * scaleX);
-            int newHeight = (int) ((float) bounds.getHeight() * scaleY);
-            long newSize = (long) newWidth * (long) newHeight * 4;
+            double aspectRatio = (double) drawable.getWidth() / (double) drawable.getHeight();
+            double maxWidth = (double) maxHeight * aspectRatio;
+            double scaleX = maxWidth / (double) drawable.getWidth();
+            double scaleY = (double) maxHeight / (double) drawable.getHeight();
+            long newWidth = toNonNegativeLong((double) bounds.getWidth() * scaleX);
+            long newHeight = toNonNegativeLong((double) bounds.getHeight() * scaleY);
+            long newSize = computePixelFootprintBytes(newWidth, newHeight);
 
-            optimizedSize += newSize;
-            drawable.setOptimizedSizeAndBytes(newSize, newWidth, newHeight);
+            optimizedSize = LongMath.saturatedAdd(optimizedSize, newSize);
+            drawable.setOptimizedSizeAndBytes(
+                    newSize, toClampedInt(newWidth), toClampedInt(newHeight));
         }
 
-        if (maxHeight == 0) {
+        if (maxHeight == 0f) {
             if (evaluationSettings.isVerbose()) {
                 System.out.printf(
                         "BitmapFont: %s unused. Saving %s\n", fontFamily, unoptimizedSize);
@@ -207,8 +213,11 @@ class OptimizationEstimator {
                                 Float.parseFloat(getNodeAttribute(node, "height").orElse("0")));
             }
 
-            total +=
-                    estimateDrawableOptimization(entry.getKey(), maxRendredWidth, maxRendredHeight);
+            total =
+                    LongMath.saturatedAdd(
+                            total,
+                            estimateDrawableOptimization(
+                                    entry.getKey(), maxRendredWidth, maxRendredHeight));
         }
 
         return total;
@@ -223,28 +232,36 @@ class OptimizationEstimator {
 
         long maxImageWidth = drawable.getWidth();
         long maxImageHeight = drawable.getHeight();
+        if (maxImageWidth <= 0 || maxImageHeight <= 0) {
+            return 0;
+        }
+
+        float clampedRenderedWidth =
+                Float.isNaN(maxRenderedWidth) || maxRenderedWidth < 0f ? 0f : maxRenderedWidth;
+        float clampedRenderedHeight =
+                Float.isNaN(maxRenderedHeight) || maxRenderedHeight < 0f ? 0f : maxRenderedHeight;
 
         // Compute the x & y scale factors from the maximum rendered width & height to the image
         // width & height.
-        float scaleX = maxRenderedWidth / (float) maxImageWidth;
-        float scaleY = maxRenderedHeight / (float) maxImageHeight;
+        double scaleX = (double) clampedRenderedWidth / (double) maxImageWidth;
+        double scaleY = (double) clampedRenderedHeight / (double) maxImageHeight;
 
         // Apply this scale to the visible bounds. I.e. transforming this to screen space.
-        float boundsL = (float) floor(scaleX * (float) bounds.left);
-        float boundsT = (float) floor(scaleY * (float) bounds.top);
-        float boundsR = (float) ceil(scaleX * (float) bounds.right);
-        float boundsB = (float) ceil(scaleY * (float) bounds.bottom);
+        double boundsL = floor(scaleX * (double) bounds.left);
+        double boundsT = floor(scaleY * (double) bounds.top);
+        double boundsR = ceil(scaleX * (double) bounds.right);
+        double boundsB = ceil(scaleY * (double) bounds.bottom);
 
         // From the screen space bounds, compute the new width, height and the bytes saved.
-        float newWidth = boundsR - boundsL;
-        float newHeight = boundsB - boundsT;
-        long oldSize = 4 * maxImageWidth * maxImageHeight;
-        long newSize = 4 * ((long) newWidth) * ((long) newHeight);
+        long newWidth = toNonNegativeLong(boundsR - boundsL);
+        long newHeight = toNonNegativeLong(boundsB - boundsT);
+        long oldSize = computePixelFootprintBytes(maxImageWidth, maxImageHeight);
+        long newSize = computePixelFootprintBytes(newWidth, newHeight);
 
-        drawable.setOptimizedSizeAndBytes(newSize, (int) newWidth, (int) newHeight);
+        drawable.setOptimizedSizeAndBytes(newSize, toClampedInt(newWidth), toClampedInt(newHeight));
 
-        long saving = oldSize - newSize;
-        saving *= 4;
+        long saving = LongMath.saturatedSubtract(oldSize, newSize);
+        saving = LongMath.saturatedMultiply(saving, 4L);
         if (saving > 0 && evaluationSettings.isVerbose()) {
             System.out.printf(
                     "Resize: %s %s x %s [%s, %s - %s, %s] -> %s x %s Saving: %s\n",
@@ -255,12 +272,36 @@ class OptimizationEstimator {
                     bounds.top,
                     bounds.right,
                     bounds.bottom,
-                    (int) newWidth,
-                    (int) newHeight,
+                    toClampedInt(newWidth),
+                    toClampedInt(newHeight),
                     saving);
         }
 
         return saving;
+    }
+
+    private static long computePixelFootprintBytes(long width, long height) {
+        if (width <= 0 || height <= 0) {
+            return 0;
+        }
+        return LongMath.saturatedMultiply(LongMath.saturatedMultiply(width, height), 4L);
+    }
+
+    private static long toNonNegativeLong(double value) {
+        if (Double.isNaN(value) || value <= 0.0) {
+            return 0L;
+        }
+        if (value >= (double) Long.MAX_VALUE) {
+            return Long.MAX_VALUE;
+        }
+        return (long) value;
+    }
+
+    private static int toClampedInt(long value) {
+        if (value <= 0L) {
+            return 0;
+        }
+        return value >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) value;
     }
 
     private DrawableResourceDetails findImageNodeDrawableResourceDetails(Node imageNode) {

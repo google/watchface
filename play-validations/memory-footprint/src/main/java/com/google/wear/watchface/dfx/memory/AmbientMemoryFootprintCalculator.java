@@ -22,6 +22,7 @@ import static java.lang.Math.min;
 import static java.util.stream.Collectors.toSet;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.math.LongMath;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
@@ -153,7 +154,12 @@ class AmbientMemoryFootprintCalculator {
                     visitor.numLayers, maximumResourceUsage);
         }
 
-        return (screenWidth * screenHeight * visitor.numLayers * 4) + maximumResourceUsage;
+        long layerFootprint =
+                LongMath.saturatedMultiply(
+                        LongMath.saturatedMultiply(
+                                (long) screenWidth * screenHeight, visitor.numLayers),
+                        4L);
+        return LongMath.saturatedAdd(layerFootprint, maximumResourceUsage);
     }
 
     private long evaluateResource(String resource) {
