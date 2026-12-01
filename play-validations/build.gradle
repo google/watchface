@@ -36,7 +36,6 @@ allprojects { project ->
     repositories {
         google()
         mavenCentral()
-        maven { url 'https://jitpack.io' }
     }
 
     // Ignore third party code

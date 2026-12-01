@@ -3,7 +3,6 @@ package com.google.wear.watchface.dfx.memory
 import com.android.aapt.Resources
 import com.android.aapt.Resources.XmlNode
 import com.google.devrel.gmscore.tools.apk.arsc.ResourceTableChunk
-import fr.xgouchet.axml.CompressedXmlParser
 import org.w3c.dom.Document
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -88,13 +87,8 @@ class AndroidManifest private constructor(
         private fun loadFromBinaryXml(
             inputStream: InputStream,
             resourceTable: ResourceTableChunk? = null,
-        ): AndroidManifest {
-            // the axml loads into memory only the inputStream.available() bytes, so the manifest bytes must be fully
-            // loaded into memory for parsing to work
-            val buffer = inputStream.readBytes()
-            val doc = CompressedXmlParser().parseDOM(ByteArrayInputStream(buffer))
-            return loadFromDocument(doc, resourceTable)
-        }
+        ): AndroidManifest =
+            loadFromDocument(BinaryXmlParser.parseDom(inputStream.readBytes()), resourceTable)
 
         @JvmStatic
         private fun loadFromPlainXml(bytes: ByteArray, resDir: Path? = null): AndroidManifest =
