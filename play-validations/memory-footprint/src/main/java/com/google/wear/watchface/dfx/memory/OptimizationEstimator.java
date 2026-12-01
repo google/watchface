@@ -16,6 +16,9 @@
 
 package com.google.wear.watchface.dfx.memory;
 
+import static com.google.common.math.LongMath.saturatedAdd;
+import static com.google.common.math.LongMath.saturatedMultiply;
+import static com.google.common.math.LongMath.saturatedSubtract;
 import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.findBitmapFontsNode;
 import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.findSceneNode;
 import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.getNodeAttribute;
@@ -23,7 +26,6 @@ import static java.lang.Math.ceil;
 import static java.lang.Math.floor;
 import static java.lang.Math.max;
 
-import com.google.common.math.LongMath;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -122,7 +124,7 @@ class OptimizationEstimator {
             Node child = children.item(i);
             if (child.getNodeName().equals("BitmapFont")) {
                 total =
-                        LongMath.saturatedAdd(
+                        saturatedAdd(
                                 total, estimateIndividualBitmapFontOptimization(child, metadata));
             }
         }
@@ -177,7 +179,7 @@ class OptimizationEstimator {
             long newHeight = toNonNegativeLong((double) bounds.getHeight() * scaleY);
             long newSize = computePixelFootprintBytes(newWidth, newHeight);
 
-            optimizedSize = LongMath.saturatedAdd(optimizedSize, newSize);
+            optimizedSize = saturatedAdd(optimizedSize, newSize);
             drawable.setOptimizedSizeAndBytes(
                     newSize, toClampedInt(newWidth), toClampedInt(newHeight));
         }
@@ -214,7 +216,7 @@ class OptimizationEstimator {
             }
 
             total =
-                    LongMath.saturatedAdd(
+                    saturatedAdd(
                             total,
                             estimateDrawableOptimization(
                                     entry.getKey(), maxRendredWidth, maxRendredHeight));
@@ -260,8 +262,8 @@ class OptimizationEstimator {
 
         drawable.setOptimizedSizeAndBytes(newSize, toClampedInt(newWidth), toClampedInt(newHeight));
 
-        long saving = LongMath.saturatedSubtract(oldSize, newSize);
-        saving = LongMath.saturatedMultiply(saving, 4L);
+        long saving = saturatedSubtract(oldSize, newSize);
+        saving = saturatedMultiply(saving, 4L);
         if (saving > 0 && evaluationSettings.isVerbose()) {
             System.out.printf(
                     "Resize: %s %s x %s [%s, %s - %s, %s] -> %s x %s Saving: %s\n",
@@ -284,7 +286,7 @@ class OptimizationEstimator {
         if (width <= 0 || height <= 0) {
             return 0;
         }
-        return LongMath.saturatedMultiply(LongMath.saturatedMultiply(width, height), 4L);
+        return saturatedMultiply(saturatedMultiply(width, height), 4L);
     }
 
     private static long toNonNegativeLong(double value) {

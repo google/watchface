@@ -16,10 +16,10 @@
 
 package com.google.wear.watchface.dfx.memory;
 
+import static com.google.common.math.LongMath.saturatedAdd;
 import static com.google.wear.watchface.dfx.memory.DrawableResourceDetails.findInMap;
 import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.findSceneNode;
 
-import com.google.common.math.LongMath;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -106,6 +106,6 @@ public class WatchFaceLayoutEvaluator {
                 .mapToLong(
                         resourceName ->
                                 findInMap(resourceMemoryMap, resourceName).getTotalFootprintBytes())
-                .reduce(0L, LongMath::saturatedAdd);
+                .reduce(0L, (a, b) -> saturatedAdd(a, b));
     }
 }

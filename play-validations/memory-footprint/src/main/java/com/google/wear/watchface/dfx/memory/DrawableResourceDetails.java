@@ -16,11 +16,11 @@
 
 package com.google.wear.watchface.dfx.memory;
 
+import static com.google.common.math.LongMath.saturatedMultiply;
 import static java.lang.Math.abs;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
 
-import com.google.common.math.LongMath;
 import java.io.ByteArrayInputStream;
 import java.security.MessageDigest;
 import java.util.Formatter;
@@ -186,7 +186,7 @@ class DrawableResourceDetails {
         }
 
         long biggestFrameMemoryFootprint =
-                LongMath.saturatedMultiply(LongMath.saturatedMultiply(maxWidth, maxHeight), 4L);
+                saturatedMultiply(saturatedMultiply(maxWidth, maxHeight), 4L);
         boolean canBeQuantized = (maxQuantizationError < MAX_ACCEPTABLE_QUANTIZATION_ERROR);
 
         return Optional.of(
@@ -254,7 +254,7 @@ class DrawableResourceDetails {
      * uncompressed form.
      */
     long getTotalFootprintBytes() {
-        return LongMath.saturatedMultiply(biggestFrameFootprintBytes, numberOfImages);
+        return saturatedMultiply(biggestFrameFootprintBytes, numberOfImages);
     }
 
     /**

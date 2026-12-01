@@ -16,13 +16,14 @@
 
 package com.google.wear.watchface.dfx.memory;
 
+import static com.google.common.math.LongMath.saturatedAdd;
+import static com.google.common.math.LongMath.saturatedMultiply;
 import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.findSceneNode;
 import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.getNodeAttribute;
 import static java.lang.Math.min;
 import static java.util.stream.Collectors.toSet;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.math.LongMath;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
@@ -155,11 +156,10 @@ class AmbientMemoryFootprintCalculator {
         }
 
         long layerFootprint =
-                LongMath.saturatedMultiply(
-                        LongMath.saturatedMultiply(
-                                (long) screenWidth * screenHeight, visitor.numLayers),
+                saturatedMultiply(
+                        saturatedMultiply((long) screenWidth * screenHeight, visitor.numLayers),
                         4L);
-        return LongMath.saturatedAdd(layerFootprint, maximumResourceUsage);
+        return saturatedAdd(layerFootprint, maximumResourceUsage);
     }
 
     private long evaluateResource(String resource) {
