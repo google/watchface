@@ -26,7 +26,9 @@ import com.google.devrel.gmscore.tools.apk.arsc.XmlEndElementChunk;
 import com.google.devrel.gmscore.tools.apk.arsc.XmlNamespaceEndChunk;
 import com.google.devrel.gmscore.tools.apk.arsc.XmlNamespaceStartChunk;
 import com.google.devrel.gmscore.tools.apk.arsc.XmlStartElementChunk;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayDeque;
@@ -45,10 +47,20 @@ import org.w3c.dom.Node;
  */
 final class BinaryXmlParser {
     private static final String[] DIMENSION_UNITS = {"px", "dp", "sp", "pt", "in", "mm"};
+    private static final int MAX_BINARY_XML_BYTES = 10 * 1024 * 1024;
+    private static final int MAX_ELEMENT_DEPTH = 1024;
+    private static final int READ_BUFFER_SIZE = 8192;
 
     private BinaryXmlParser() {}
 
-    static Document parseDom(byte[] bytes) throws IOException, ParserConfigurationException {
+    static Document parseDom(InputStream inputStream)
+            throws IOException, ParserConfigurationException {
+        return parseDom(inputStream, MAX_BINARY_XML_BYTES);
+    }
+
+    static Document parseDom(InputStream inputStream, int maxBytes)
+            throws IOException, ParserConfigurationException {
+        byte[] bytes = readBoundedBytes(inputStream, maxBytes);
         if (bytes.length == 0) {
             throw new IOException("Binary XML input is empty");
         }
@@ -91,6 +103,10 @@ final class BinaryXmlParser {
                         }
                     }
                 } else if (chunk instanceof XmlStartElementChunk startElement) {
+                    if (nodeStack.size() > MAX_ELEMENT_DEPTH) {
+                        throw new IOException(
+                                "Binary XML exceeds maximum nesting depth of " + MAX_ELEMENT_DEPTH);
+                    }
                     Element element =
                             createElement(document, startElement, namespacePrefixes, xmlChunk);
                     nodeStack.peek().appendChild(element);
@@ -114,6 +130,23 @@ final class BinaryXmlParser {
         }
 
         return document;
+    }
+
+    private static byte[] readBoundedBytes(InputStream inputStream, int maxBytes)
+            throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[READ_BUFFER_SIZE];
+        int totalRead = 0;
+        int read;
+        while ((read = inputStream.read(buffer)) != -1) {
+            totalRead += read;
+            if (totalRead > maxBytes) {
+                throw new IOException(
+                        "Binary XML exceeds maximum allowed size of " + maxBytes + " bytes");
+            }
+            output.write(buffer, 0, read);
+        }
+        return output.toByteArray();
     }
 
     private static Element createElement(

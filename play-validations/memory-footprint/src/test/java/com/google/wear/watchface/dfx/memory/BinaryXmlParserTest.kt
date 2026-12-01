@@ -18,6 +18,7 @@ package com.google.wear.watchface.dfx.memory
 
 import com.google.common.truth.Truth.assertThat
 import com.google.devrel.gmscore.tools.apk.arsc.ResourceValue
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.nio.file.Path
 import java.util.zip.ZipFile
@@ -32,9 +33,7 @@ class BinaryXmlParserTest {
 
     @Test
     fun parseDom_debugApkManifest_parsesElementsAndAndroidNamespaceAttributes() {
-        val manifestBytes = readZipEntry(DEBUG_APK_PATH, "AndroidManifest.xml")
-
-        val doc = BinaryXmlParser.parseDom(manifestBytes)
+        val doc = parseZipEntry(DEBUG_APK_PATH, "AndroidManifest.xml")
 
         assertThat(doc.documentElement.tagName).isEqualTo("manifest")
         assertThat(doc.documentElement.getAttribute("package")).isNotEmpty()
@@ -59,9 +58,7 @@ class BinaryXmlParserTest {
 
     @Test
     fun parseDom_releaseApkManifest_parsesValidDocument() {
-        val manifestBytes = readZipEntry(RELEASE_APK_PATH, "AndroidManifest.xml")
-
-        val doc = BinaryXmlParser.parseDom(manifestBytes)
+        val doc = parseZipEntry(RELEASE_APK_PATH, "AndroidManifest.xml")
 
         assertThat(doc.documentElement.tagName).isEqualTo("manifest")
         val usesSdk = doc.getElementsByTagName("uses-sdk").item(0) as Element
@@ -233,27 +230,40 @@ class BinaryXmlParserTest {
 
     @Test
     fun parseDom_emptyInput_throwsIOException() {
-        assertThrows(IOException::class.java) { BinaryXmlParser.parseDom(ByteArray(0)) }
+        assertThrows(IOException::class.java) {
+            BinaryXmlParser.parseDom(ByteArrayInputStream(ByteArray(0)))
+        }
     }
 
     @Test
     fun parseDom_malformedBytes_throwsIOException() {
         val malformed = byteArrayOf(0x01, 0x02, 0x03, 0x04, 0x05)
-        assertThrows(IOException::class.java) { BinaryXmlParser.parseDom(malformed) }
+        assertThrows(IOException::class.java) {
+            BinaryXmlParser.parseDom(ByteArrayInputStream(malformed))
+        }
     }
 
     @Test
     fun parseDom_nonXmlResourceFile_throwsIOException() {
-        val arscBytes = readZipEntry(RELEASE_APK_PATH, "resources.arsc")
-        assertThrows(IOException::class.java) { BinaryXmlParser.parseDom(arscBytes) }
+        assertThrows(IOException::class.java) { parseZipEntry(RELEASE_APK_PATH, "resources.arsc") }
+    }
+
+    @Test
+    fun parseDom_exceedsMaxBytes_throwsIOException() {
+        val oversized = ByteArray(1025)
+        val exception =
+            assertThrows(IOException::class.java) {
+                BinaryXmlParser.parseDom(ByteArrayInputStream(oversized), 1024)
+            }
+        assertThat(exception).hasMessageThat().contains("exceeds maximum allowed size")
     }
 
     private fun resourceValue(type: ResourceValue.Type, data: Int): ResourceValue =
         ResourceValue.builder().size(ResourceValue.SIZE).type(type).data(data).build()
 
-    private fun readZipEntry(apkPath: Path, entryName: String): ByteArray =
+    private fun parseZipEntry(apkPath: Path, entryName: String) =
         ZipFile(apkPath.toFile()).use { zip ->
-            zip.getInputStream(zip.getEntry(entryName)).use { it.readBytes() }
+            zip.getInputStream(zip.getEntry(entryName)).use { BinaryXmlParser.parseDom(it) }
         }
 
     companion object {

@@ -88,7 +88,7 @@ class AndroidManifest private constructor(
             inputStream: InputStream,
             resourceTable: ResourceTableChunk? = null,
         ): AndroidManifest =
-            loadFromDocument(BinaryXmlParser.parseDom(inputStream.readBytes()), resourceTable)
+            loadFromDocument(BinaryXmlParser.parseDom(inputStream), resourceTable)
 
         @JvmStatic
         private fun loadFromPlainXml(bytes: ByteArray, resDir: Path? = null): AndroidManifest =
@@ -127,14 +127,15 @@ class AndroidManifest private constructor(
                 .findFirst()
                 .get()
 
-            val inputStream = zipFile.getInputStream(manifestEntry)
             val resourcesEntry = zipFile.getEntry("resources.arsc")
             val resourceTable = resourcesEntry?.let { entry ->
                 zipFile.getInputStream(entry).use { stream ->
                     AndroidResourceLoader.loadResourceTable(stream)
                 }
             }
-            return loadFromBinaryXml(inputStream, resourceTable)
+            return zipFile.getInputStream(manifestEntry).use { inputStream ->
+                loadFromBinaryXml(inputStream, resourceTable)
+            }
         }
 
         @JvmStatic
