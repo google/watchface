@@ -48,17 +48,22 @@ import org.w3c.dom.Node;
 final class BinaryXmlParser {
     private static final String[] DIMENSION_UNITS = {"px", "dp", "sp", "pt", "in", "mm"};
     private static final int MAX_BINARY_XML_BYTES = 10 * 1024 * 1024;
-    private static final int MAX_ELEMENT_DEPTH = 1024;
+    private static final int DEFAULT_MAX_ELEMENT_DEPTH = 1024;
     private static final int READ_BUFFER_SIZE = 8192;
 
     private BinaryXmlParser() {}
 
     static Document parseDom(InputStream inputStream)
             throws IOException, ParserConfigurationException {
-        return parseDom(inputStream, MAX_BINARY_XML_BYTES);
+        return parseDom(inputStream, MAX_BINARY_XML_BYTES, DEFAULT_MAX_ELEMENT_DEPTH);
     }
 
-    static Document parseDom(InputStream inputStream, int maxBytes)
+    static Document parseDom(InputStream inputStream, int maxElementDepth)
+            throws IOException, ParserConfigurationException {
+        return parseDom(inputStream, MAX_BINARY_XML_BYTES, maxElementDepth);
+    }
+
+    static Document parseDom(InputStream inputStream, int maxBytes, int maxElementDepth)
             throws IOException, ParserConfigurationException {
         byte[] bytes = readBoundedBytes(inputStream, maxBytes);
         if (bytes.length == 0) {
@@ -103,9 +108,9 @@ final class BinaryXmlParser {
                         }
                     }
                 } else if (chunk instanceof XmlStartElementChunk startElement) {
-                    if (nodeStack.size() > MAX_ELEMENT_DEPTH) {
+                    if (nodeStack.size() > maxElementDepth) {
                         throw new IOException(
-                                "Binary XML exceeds maximum nesting depth of " + MAX_ELEMENT_DEPTH);
+                                "Binary XML exceeds maximum nesting depth of " + maxElementDepth);
                     }
                     Element element =
                             createElement(document, startElement, namespacePrefixes, xmlChunk);

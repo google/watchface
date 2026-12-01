@@ -18,6 +18,7 @@ private const val ANDROID_MANIFEST_FILE_NAME = "AndroidManifest.xml"
 private const val DWF_PROPERTY_NAME = "com.google.wear.watchface.format.version"
 private const val WFF_VERSION_PROP_NAME =
     "//property[@android:name=\"$DWF_PROPERTY_NAME\"]/@android:value"
+private const val MAX_MANIFEST_XML_DEPTH = 10
 
 /**
  * Class that represents important properties of the AndroidManifest.xml file, for use in working
@@ -88,7 +89,10 @@ class AndroidManifest private constructor(
             inputStream: InputStream,
             resourceTable: ResourceTableChunk? = null,
         ): AndroidManifest =
-            loadFromDocument(BinaryXmlParser.parseDom(inputStream), resourceTable)
+            loadFromDocument(
+                BinaryXmlParser.parseDom(inputStream, MAX_MANIFEST_XML_DEPTH),
+                resourceTable,
+            )
 
         @JvmStatic
         private fun loadFromPlainXml(bytes: ByteArray, resDir: Path? = null): AndroidManifest =

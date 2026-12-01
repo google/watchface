@@ -253,9 +253,22 @@ class BinaryXmlParserTest {
         val oversized = ByteArray(1025)
         val exception =
             assertThrows(IOException::class.java) {
-                BinaryXmlParser.parseDom(ByteArrayInputStream(oversized), 1024)
+                BinaryXmlParser.parseDom(ByteArrayInputStream(oversized), 1024, 10)
             }
         assertThat(exception).hasMessageThat().contains("exceeds maximum allowed size")
+    }
+
+    @Test
+    fun parseDom_exceedsMaxElementDepth_throwsIOException() {
+        val exception =
+            assertThrows(IOException::class.java) {
+                ZipFile(DEBUG_APK_PATH.toFile()).use { zip ->
+                    zip.getInputStream(zip.getEntry("AndroidManifest.xml")).use {
+                        BinaryXmlParser.parseDom(it, 2)
+                    }
+                }
+            }
+        assertThat(exception).hasMessageThat().contains("exceeds maximum nesting depth of 2")
     }
 
     private fun resourceValue(type: ResourceValue.Type, data: Int): ResourceValue =
