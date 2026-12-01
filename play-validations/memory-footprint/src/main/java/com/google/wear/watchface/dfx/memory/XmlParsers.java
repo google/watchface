@@ -113,6 +113,12 @@ final class XmlParsers {
         }
     }
 
+    static Document newEmptyDocument() throws ParserConfigurationException {
+        DocumentBuilderFactory factory = createDocumentBuilderFactory();
+        factory.setNamespaceAware(true);
+        return factory.newDocumentBuilder().newDocument();
+    }
+
     static Document parseDocument(byte[] xmlBytes)
             throws ParserConfigurationException, SAXException, IOException {
         return parseDocument(xmlBytes, /* allowUnboundedBuiltinEntities= */ false);

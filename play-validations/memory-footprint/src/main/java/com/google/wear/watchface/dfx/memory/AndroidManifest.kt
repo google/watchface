@@ -3,7 +3,6 @@ package com.google.wear.watchface.dfx.memory
 import com.android.aapt.Resources
 import com.android.aapt.Resources.XmlNode
 import com.google.devrel.gmscore.tools.apk.arsc.ResourceTableChunk
-import fr.xgouchet.axml.CompressedXmlParser
 import org.w3c.dom.Document
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -19,6 +18,7 @@ private const val ANDROID_MANIFEST_FILE_NAME = "AndroidManifest.xml"
 private const val DWF_PROPERTY_NAME = "com.google.wear.watchface.format.version"
 private const val WFF_VERSION_PROP_NAME =
     "//property[@android:name=\"$DWF_PROPERTY_NAME\"]/@android:value"
+private const val MAX_MANIFEST_XML_DEPTH = 10
 
 /**
  * Class that represents important properties of the AndroidManifest.xml file, for use in working
@@ -88,13 +88,11 @@ class AndroidManifest private constructor(
         private fun loadFromBinaryXml(
             inputStream: InputStream,
             resourceTable: ResourceTableChunk? = null,
-        ): AndroidManifest {
-            // the axml loads into memory only the inputStream.available() bytes, so the manifest bytes must be fully
-            // loaded into memory for parsing to work
-            val buffer = inputStream.readBytes()
-            val doc = CompressedXmlParser().parseDOM(ByteArrayInputStream(buffer))
-            return loadFromDocument(doc, resourceTable)
-        }
+        ): AndroidManifest =
+            loadFromDocument(
+                BinaryXmlParser.parseDom(inputStream, MAX_MANIFEST_XML_DEPTH),
+                resourceTable,
+            )
 
         @JvmStatic
         private fun loadFromPlainXml(bytes: ByteArray, resDir: Path? = null): AndroidManifest =
@@ -133,14 +131,15 @@ class AndroidManifest private constructor(
                 .findFirst()
                 .get()
 
-            val inputStream = zipFile.getInputStream(manifestEntry)
             val resourcesEntry = zipFile.getEntry("resources.arsc")
             val resourceTable = resourcesEntry?.let { entry ->
                 zipFile.getInputStream(entry).use { stream ->
                     AndroidResourceLoader.loadResourceTable(stream)
                 }
             }
-            return loadFromBinaryXml(inputStream, resourceTable)
+            return zipFile.getInputStream(manifestEntry).use { inputStream ->
+                loadFromBinaryXml(inputStream, resourceTable)
+            }
         }
 
         @JvmStatic
