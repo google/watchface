@@ -266,8 +266,7 @@ public class OptimizationEstimatorTest {
     @Test
     public void negativeFootprints_areRejected() {
         DrawableResourceDetails img = resDetails("img", 10, 10);
-        assertThrows(
-                IllegalArgumentException.class, () -> img.setOptimizedSizeAndBytes(-1L, 10, 10));
+        assertThrows(TestFailedException.class, () -> img.setOptimizedSizeAndBytes(-1L, 10, 10));
         assertThrows(
                 TestFailedException.class,
                 () -> new MemoryFootprint(-1L, -1L, -1L).validate(TEST_SETTINGS));

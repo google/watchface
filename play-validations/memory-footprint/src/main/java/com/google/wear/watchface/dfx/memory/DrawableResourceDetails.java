@@ -282,8 +282,7 @@ class DrawableResourceDetails {
 
     public void setOptimizedSizeAndBytes(long optimizedBytes, int width, int height) {
         if (optimizedBytes < 0) {
-            throw new IllegalArgumentException(
-                    "optimizedBytes must be non-negative: " + optimizedBytes);
+            throw new TestFailedException("optimizedBytes must be non-negative: " + optimizedBytes);
         }
         this.biggestFrameFootprintBytes = optimizedBytes;
         this.width = width;
@@ -307,7 +306,10 @@ class DrawableResourceDetails {
                 .setName(name)
                 .setNumberOfImages(1)
                 .setBiggestFrameFootprintBytes(
-                        max(getTotalFootprintBytes(), other.getTotalFootprintBytes()))
+                        max(
+                                saturatedMultiply(biggestFrameFootprintBytes, numberOfImages),
+                                saturatedMultiply(
+                                        other.biggestFrameFootprintBytes, other.numberOfImages)))
                 .build();
     }
 

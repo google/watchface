@@ -73,6 +73,8 @@ class OptimizationEstimator {
             if (evaluationSettings.isVerbose()) {
                 System.out.println("Total saving: " + totalSaving);
             }
+        } catch (TestFailedException e) {
+            throw e;
         } catch (Exception e) {
             e.printStackTrace(System.err);
         }
