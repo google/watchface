@@ -40,7 +40,9 @@ data class MemoryFootprint(
      */
     fun validate(settings: EvaluationSettings) {
         if (
-            maxAmbientBytes > settings.ambientLimitBytes ||
+            maxAmbientBytes < 0 ||
+                maxActiveBytes < 0 ||
+                maxAmbientBytes > settings.ambientLimitBytes ||
                 maxActiveBytes > settings.activeLimitBytes
         ) {
             throw TestFailedException(

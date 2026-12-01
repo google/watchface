@@ -16,6 +16,7 @@
 
 package com.google.wear.watchface.dfx.memory;
 
+import static com.google.common.math.LongMath.saturatedMultiply;
 import static java.lang.Math.abs;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
@@ -184,7 +185,8 @@ class DrawableResourceDetails {
             maxQuantizationError = max(maxQuantizationError, stats.getVisibleError());
         }
 
-        long biggestFrameMemoryFootprint = ((long) maxWidth) * maxHeight * 4;
+        long biggestFrameMemoryFootprint =
+                saturatedMultiply(saturatedMultiply(maxWidth, maxHeight), 4L);
         boolean canBeQuantized = (maxQuantizationError < MAX_ACCEPTABLE_QUANTIZATION_ERROR);
 
         return Optional.of(
@@ -252,7 +254,7 @@ class DrawableResourceDetails {
      * uncompressed form.
      */
     long getTotalFootprintBytes() {
-        return biggestFrameFootprintBytes * numberOfImages;
+        return saturatedMultiply(biggestFrameFootprintBytes, numberOfImages);
     }
 
     /**
@@ -279,6 +281,9 @@ class DrawableResourceDetails {
     }
 
     public void setOptimizedSizeAndBytes(long optimizedBytes, int width, int height) {
+        if (optimizedBytes < 0) {
+            throw new TestFailedException("optimizedBytes must be non-negative: " + optimizedBytes);
+        }
         this.biggestFrameFootprintBytes = optimizedBytes;
         this.width = width;
         this.height = height;
@@ -302,8 +307,9 @@ class DrawableResourceDetails {
                 .setNumberOfImages(1)
                 .setBiggestFrameFootprintBytes(
                         max(
-                                biggestFrameFootprintBytes * numberOfImages,
-                                other.biggestFrameFootprintBytes * other.numberOfImages))
+                                saturatedMultiply(biggestFrameFootprintBytes, numberOfImages),
+                                saturatedMultiply(
+                                        other.biggestFrameFootprintBytes, other.numberOfImages)))
                 .build();
     }
 

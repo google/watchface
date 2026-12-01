@@ -16,6 +16,7 @@
 
 package com.google.wear.watchface.dfx.memory;
 
+import static com.google.common.math.LongMath.saturatedAdd;
 import static com.google.wear.watchface.dfx.memory.UserConfigValue.SupportedConfigs.isValidUserConfigNode;
 import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.childrenStream;
 import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.findSceneNode;
@@ -24,6 +25,7 @@ import static java.lang.Math.max;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toSet;
 
+import com.google.common.math.LongMath;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -120,13 +122,13 @@ class DynamicNodePerConfigurationFootprintCalculator {
         if (isDrawableNode(currentNode) && dynamicNodesToConsider.contains(currentNode)) {
             return resourceCollector.collectResources(currentNode, variant).stream()
                     .mapToLong(evaluator::apply)
-                    .sum();
+                    .reduce(0L, LongMath::saturatedAdd);
         }
         LongStream childrenFootprints = childrenStream(currentNode).mapToLong(this::greedyEvaluate);
         if (isValidUserConfigNode(currentNode)) {
             return childrenFootprints.max().orElse(0);
         }
-        return childrenFootprints.sum();
+        return childrenFootprints.reduce(0L, LongMath::saturatedAdd);
     }
 
     /**
@@ -153,11 +155,11 @@ class DynamicNodePerConfigurationFootprintCalculator {
                                                 variant,
                                                 drawableNodeConfigTable
                                                         .getDependentDrawableNodes()))
-                        .sum();
+                        .reduce(0L, LongMath::saturatedAdd);
         long footprintOfLeafsWithoutConfigs =
                 evaluateIndependentDrawableNodesBytes(variant, drawableNodeConfigTable);
 
-        return footprintOfResourcesWithConfigs + footprintOfLeafsWithoutConfigs;
+        return saturatedAdd(footprintOfResourcesWithConfigs, footprintOfLeafsWithoutConfigs);
     }
 
     /**
@@ -170,7 +172,7 @@ class DynamicNodePerConfigurationFootprintCalculator {
                 .flatMap(entry -> resourceCollector.collectResources(entry.node, variant).stream())
                 .distinct()
                 .mapToLong(evaluator::apply)
-                .sum();
+                .reduce(0L, LongMath::saturatedAdd);
     }
 
     /**
@@ -199,7 +201,7 @@ class DynamicNodePerConfigurationFootprintCalculator {
                                                     .stream())
                             .distinct()
                             .mapToLong(evaluator::apply)
-                            .sum();
+                            .reduce(0L, LongMath::saturatedAdd);
             maxFootprint = max(footprintForConfig, maxFootprint);
         }
         return maxFootprint;
