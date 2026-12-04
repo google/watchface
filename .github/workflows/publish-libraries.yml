@@ -11,45 +11,106 @@ on:
   push:
     branches: ["main"]
 
-permissions:
-  contents: write
-  packages: write
+permissions: {}
 
 jobs:
   publish_libraries:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      release_changed: ${{ steps.ver.outputs.release_changed }}
     env:
       GITHUB_PACKAGES_URL: "https://maven.pkg.github.com/google/watchface"
       GITHUB_PACKAGES_USER: "x-oauth-basic"
       GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout project
-        uses: actions/checkout@v3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ inputs.release_git_sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - name: Set up JDK 17
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           java-version: "17"
           distribution: "corretto"
           architecture: "x64"
+      - name: Read versions
+        id: ver
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          read_prop() {
+            grep -E "^$1=" "$2" | head -n1 | cut -d'=' -f2- | tr -d '[:space:]'
+          }
+          version_file="play-validations/memory-footprint/version.txt"
+          if [[ ! -f "$version_file" ]]; then
+            echo "Error: $version_file not found." >&2
+            exit 1
+          fi
+
+          snapshot=$(read_prop snapshot "$version_file")
+          if [[ -z "$snapshot" ]]; then
+            echo "Error: 'snapshot' property not found in $version_file." >&2
+            exit 1
+          fi
+
+          release=$(read_prop release "$version_file")
+          prev_release=""
+          release_changed=false
+
+          if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            prev_release=$(git show "${BEFORE_SHA}:${version_file}" 2>/dev/null | grep -E '^release=' | head -n1 | cut -d'=' -f2- | tr -d '[:space:]' || true)
+          fi
+          if [[ -n "$prev_release" && -n "$release" && "$release" != "$prev_release" ]]; then
+            release_changed=true
+          fi
+
+          echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "release_changed=$release_changed" >> "$GITHUB_OUTPUT"
       - name: Build Memory Footprint
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
         with:
           build-root-directory: play-validations
           arguments: memory-footprint:build
       - name: Build Validator
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
         with:
           build-root-directory: play-validations
           arguments: validator:build
-      - name: Publish Memory Footprint
-        uses: gradle/actions/setup-gradle@v3
+      - name: Publish Snapshot Memory Footprint
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
         with:
           build-root-directory: play-validations
-          arguments: memory-footprint:publishAllPublicationsToGithubPackagesRepository
-      - name: Publish WFF Validator
-        uses: gradle/actions/setup-gradle@v3
+          arguments: memory-footprint:publishAllPublicationsToGithubPackagesRepository -PpublishVersion=${{ steps.ver.outputs.snapshot }}
+      - name: Publish Snapshot WFF Validator
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
         with:
           build-root-directory: play-validations
-          arguments: validator:publishAllPublicationsToGithubPackagesRepository
+          arguments: validator:publishAllPublicationsToGithubPackagesRepository -PpublishVersion=${{ steps.ver.outputs.snapshot }}
+      - name: Publish Release Memory Footprint
+        if: steps.ver.outputs.release_changed == 'true'
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        with:
+          build-root-directory: play-validations
+          arguments: memory-footprint:publishAllPublicationsToGithubPackagesRepository -PpublishVersion=${{ steps.ver.outputs.release }}
+      - name: Publish Release WFF Validator
+        if: steps.ver.outputs.release_changed == 'true'
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        with:
+          build-root-directory: play-validations
+          arguments: validator:publishAllPublicationsToGithubPackagesRepository -PpublishVersion=${{ steps.ver.outputs.release }}
+
+  publish_release_artifacts:
+    needs: publish_libraries
+    if: needs.publish_libraries.outputs.release_changed == 'true'
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/gradle-publish-base.yml
+    with:
+      release_git_sha: '${{ github.sha }}'
+      release_name: 'release'
