@@ -44,20 +44,26 @@ jobs:
             grep -E "^$1=" "$2" | head -n1 | cut -d'=' -f2- | tr -d '[:space:]'
           }
           version_file="play-validations/memory-footprint/version.txt"
-          snapshot="1.8.0-SNAPSHOT"
-          release=""
+          if [[ ! -f "$version_file" ]]; then
+            echo "Error: $version_file not found." >&2
+            exit 1
+          fi
+
+          snapshot=$(read_prop snapshot "$version_file")
+          if [[ -z "$snapshot" ]]; then
+            echo "Error: 'snapshot' property not found in $version_file." >&2
+            exit 1
+          fi
+
+          release=$(read_prop release "$version_file")
           prev_release=""
           release_changed=false
 
-          if [[ -f "$version_file" ]]; then
-            snapshot=$(read_prop snapshot "$version_file")
-            release=$(read_prop release "$version_file")
-            if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
-              prev_release=$(git show "${BEFORE_SHA}:${version_file}" 2>/dev/null | grep -E '^release=' | head -n1 | cut -d'=' -f2- | tr -d '[:space:]' || true)
-            fi
-            if [[ -n "$prev_release" && -n "$release" && "$release" != "$prev_release" ]]; then
-              release_changed=true
-            fi
+          if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            prev_release=$(git show "${BEFORE_SHA}:${version_file}" 2>/dev/null | grep -E '^release=' | head -n1 | cut -d'=' -f2- | tr -d '[:space:]' || true)
+          fi
+          if [[ -n "$prev_release" && -n "$release" && "$release" != "$prev_release" ]]; then
+            release_changed=true
           fi
 
           echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
