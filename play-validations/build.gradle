@@ -30,6 +30,7 @@ buildscript {
 
 plugins {
     id "com.diffplug.spotless" version "6.25.0" apply false
+    id "org.jetbrains.kotlin.jvm" version "2.1.20" apply false
 }
 
 allprojects { project ->
@@ -52,11 +53,19 @@ allprojects { project ->
     }
 }
 
+def versionFile = file('memory-footprint/version.txt')
+def versionProps = new Properties()
+if (versionFile.exists()) {
+    versionFile.withInputStream { versionProps.load(it) }
+}
+def libVersion = findProperty('publishVersion')?.toString()
+    ?: versionProps.getProperty('snapshot', '1.8.0-SNAPSHOT')
+
 def libModules = List.of("validator", "memory-footprint")
 subprojects { project ->
     if (project.name in libModules) {
         afterEvaluate {
-            version = "1.7.0"
+            version = libVersion
             group = "com.google.watchface"
             publishing {
                 repositories {
