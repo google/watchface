@@ -30,7 +30,7 @@ import java.util.Objects;
 import java.util.stream.Stream;
 
 class ResourceManager {
-    private static final String RESOURCE_ZIP_XSD_DOCS = "/docs.zip";
+    private static final String RESOURCE_ZIP_XSD_DOCS = "/watch_face_format_validation/docs.zip";
 
     private final File xsdTempDirectory;
 

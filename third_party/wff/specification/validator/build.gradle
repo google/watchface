@@ -23,23 +23,33 @@ dependencies {
     implementation 'edu.princeton.cup:java-cup:10k'
 }
 
-// bundle documents into a zip file
+// bundle documents into a zip file under /watch_face_format_validation/docs.zip
+def generatedResourcesDir = layout.buildDirectory.dir('generated/resources')
+
 tasks.register("bundleDocs", Zip) {
     from '../documents/'
     include '**/*'
     archiveBaseName = "docs"
     archiveVersion = ""
-    destinationDirectory = layout.buildDirectory.dir('libs')
+    destinationDirectory = generatedResourcesDir.map { it.dir('watch_face_format_validation') }
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
 }
 
-compileJava.dependsOn(bundleDocs)
+sourceSets {
+    main {
+        resources {
+            srcDir generatedResourcesDir
+        }
+    }
+}
+
+tasks.named('processResources') {
+    dependsOn('bundleDocs')
+}
 
 // configure the library jar
 jar {
-    // include the XSDs, which are used as resources
-    from ('build/libs') {
-        include 'docs.zip'
-    }
     // exclude the runner class, which is not needed in the library jar
     exclude 'com/samsung/watchface/DWFValidationApplication.class'
 }
@@ -52,10 +62,6 @@ tasks.register('executable-jar', Jar) {
         configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
     }
     from sourceSets.main.output
-
-    from ('build/libs') {
-        include 'docs.zip'
-    }
 
     archiveBaseName = "wff-validator"
     archiveVersion = ""

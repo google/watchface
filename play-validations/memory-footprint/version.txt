@@ -1,0 +1,2 @@
+snapshot=1.8.0-SNAPSHOT
+release=1.7.0
