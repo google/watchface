@@ -10,6 +10,8 @@ name: Publish Libraries
 on:
   push:
     branches: ["main"]
+  pull_request:
+    branches: ["main"]
 
 permissions: {}
 
@@ -79,24 +81,32 @@ jobs:
       - name: Build Validator
         working-directory: play-validations
         run: ./gradlew validator:build
+      - name: Dry-run Publish to Maven Local
+        if: github.event_name == 'pull_request'
+        working-directory: play-validations
+        env:
+          PUBLISH_VERSION: ${{ steps.ver.outputs.snapshot }}
+        run: ./gradlew memory-footprint:publishToMavenLocal validator:publishToMavenLocal -PpublishVersion="$PUBLISH_VERSION"
       - name: Publish Snapshot Memory Footprint
+        if: github.event_name == 'push'
         working-directory: play-validations
         env:
           PUBLISH_VERSION: ${{ steps.ver.outputs.snapshot }}
         run: ./gradlew memory-footprint:publishAllPublicationsToGithubPackagesRepository -PpublishVersion="$PUBLISH_VERSION"
       - name: Publish Snapshot WFF Validator
+        if: github.event_name == 'push'
         working-directory: play-validations
         env:
           PUBLISH_VERSION: ${{ steps.ver.outputs.snapshot }}
         run: ./gradlew validator:publishAllPublicationsToGithubPackagesRepository -PpublishVersion="$PUBLISH_VERSION"
       - name: Publish Release Memory Footprint
-        if: steps.ver.outputs.release_changed == 'true'
+        if: github.event_name == 'push' && steps.ver.outputs.release_changed == 'true'
         working-directory: play-validations
         env:
           PUBLISH_VERSION: ${{ steps.ver.outputs.release }}
         run: ./gradlew memory-footprint:publishAllPublicationsToGithubPackagesRepository -PpublishVersion="$PUBLISH_VERSION"
       - name: Publish Release WFF Validator
-        if: steps.ver.outputs.release_changed == 'true'
+        if: github.event_name == 'push' && steps.ver.outputs.release_changed == 'true'
         working-directory: play-validations
         env:
           PUBLISH_VERSION: ${{ steps.ver.outputs.release }}
@@ -104,7 +114,7 @@ jobs:
 
   publish_release_artifacts:
     needs: publish_libraries
-    if: needs.publish_libraries.outputs.release_changed == 'true'
+    if: github.event_name == 'push' && needs.publish_libraries.outputs.release_changed == 'true'
     permissions:
       contents: write
       packages: write
