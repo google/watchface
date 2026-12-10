@@ -2,23 +2,18 @@ package com.google.wear.watchface.dfx.memory
 
 import com.android.aapt.Resources
 import com.android.aapt.Resources.XmlNode
+import com.google.common.io.ByteStreams
+import com.google.devrel.gmscore.tools.apk.arsc.ResourceFile
 import com.google.devrel.gmscore.tools.apk.arsc.ResourceTableChunk
-import fr.xgouchet.axml.CompressedXmlParser
-import org.w3c.dom.Document
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
-import javax.xml.namespace.NamespaceContext
-import javax.xml.xpath.XPathConstants
-import javax.xml.xpath.XPathFactory
-
-private const val ANDROID_MANIFEST_FILE_NAME = "AndroidManifest.xml"
-private const val DWF_PROPERTY_NAME = "com.google.wear.watchface.format.version"
-private const val WFF_VERSION_PROP_NAME =
-    "//property[@android:name=\"$DWF_PROPERTY_NAME\"]/@android:value"
+import org.w3c.dom.Document
+import org.w3c.dom.Element
 
 /**
  * Class that represents important properties of the AndroidManifest.xml file, for use in working
@@ -30,6 +25,13 @@ class AndroidManifest private constructor(
     val targetSdkVersion: Int,
 ) {
     companion object {
+        private const val ANDROID_MANIFEST_FILE_NAME = "AndroidManifest.xml"
+        private const val RESOURCES_ARSC_FILE_NAME = "resources.arsc"
+        private const val MAX_MOKKA_MANIFEST_BYTES = 10L * 1024L * 1024L
+        private const val MAX_RESOURCES_BYTES = 300L * 1024L * 1024L
+        private const val ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android"
+        private const val DWF_PROPERTY_NAME = "com.google.wear.watchface.format.version"
+
         private fun Resources.XmlElement.getAndroidAttribute(attrName: String) =
             attributeList.firstOrNull { it.name == attrName && it.namespaceUri == "http://schemas.android.com/apk/res/android" }?.value
 
@@ -88,25 +90,20 @@ class AndroidManifest private constructor(
         private fun loadFromBinaryXml(
             inputStream: InputStream,
             resourceTable: ResourceTableChunk? = null,
-        ): AndroidManifest {
-            // the axml loads into memory only the inputStream.available() bytes, so the manifest bytes must be fully
-            // loaded into memory for parsing to work
-            val buffer = inputStream.readBytes()
-            val doc = CompressedXmlParser().parseDOM(ByteArrayInputStream(buffer))
-            return loadFromDocument(doc, resourceTable)
-        }
+        ): AndroidManifest =
+            loadFromDocument(BinaryManifestParser.parseDom(inputStream), resourceTable)
 
         @JvmStatic
         private fun loadFromPlainXml(bytes: ByteArray, resDir: Path? = null): AndroidManifest =
             loadFromDocument(XmlParsers.parseDocument(bytes), resDir = resDir)
 
         private fun getResolvedAttribute(
-            doc: Document,
-            pathSpec: String,
+            element: Element?,
+            attributeName: String,
             resourceTable: ResourceTableChunk?,
-            resDir: Path?
+            resDir: Path?,
         ): String? {
-            val rawValue = getAttribute(doc, pathSpec)
+            val rawValue = element?.androidAttributeValue(attributeName) ?: return null
             return AndroidResourceResolver.resolveAttributeValue(rawValue, resourceTable, resDir)
         }
 
@@ -116,31 +113,66 @@ class AndroidManifest private constructor(
             resourceTable: ResourceTableChunk? = null,
             resDir: Path? = null,
         ): AndroidManifest {
-            val minSdk = getResolvedAttribute(doc, "//uses-sdk/@android:minSdkVersion", resourceTable, resDir)
-                ?.toIntOrNull() ?: 1
-            val targetSdk = getResolvedAttribute(doc, "//uses-sdk/@android:targetSdkVersion", resourceTable, resDir)
-                ?.toIntOrNull() ?: minSdk
-            val resolvedWffVersion = getResolvedAttribute(doc, WFF_VERSION_PROP_NAME, resourceTable, resDir)
-            val wffVersion = resolvedWffVersion?.toIntOrNull()
-                ?: throw NumberFormatException("Failed to parse wffVersion: '$resolvedWffVersion'")
+            val (usesSdkElement, wffVersionProperty) = validateUniqueManifestHierarchy(doc)
+            val minSdk =
+                getResolvedAttribute(usesSdkElement, "minSdkVersion", resourceTable, resDir)
+                    ?.toIntOrNull() ?: 1
+            val targetSdk =
+                getResolvedAttribute(usesSdkElement, "targetSdkVersion", resourceTable, resDir)
+                    ?.toIntOrNull() ?: minSdk
+            val resolvedWffVersion =
+                getResolvedAttribute(wffVersionProperty, "value", resourceTable, resDir)
+            val wffVersion =
+                resolvedWffVersion?.toIntOrNull()
+                    ?: throw NumberFormatException(
+                        "Failed to parse wffVersion: '$resolvedWffVersion'"
+                    )
             return AndroidManifest(wffVersion, minSdk, targetSdk)
         }
 
         @JvmStatic
         fun loadFromApk(zipFile: ZipFile): AndroidManifest {
-            val manifestEntry = zipFile.stream()
-                .filter { f: ZipEntry -> f.name.endsWith(ANDROID_MANIFEST_FILE_NAME) }
-                .findFirst()
-                .get()
-
-            val inputStream = zipFile.getInputStream(manifestEntry)
-            val resourcesEntry = zipFile.getEntry("resources.arsc")
-            val resourceTable = resourcesEntry?.let { entry ->
-                zipFile.getInputStream(entry).use { stream ->
-                    AndroidResourceLoader.loadResourceTable(stream)
+            var manifestEntry: ZipEntry? = null
+            var resourcesEntry: ZipEntry? = null
+            val entries = zipFile.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                when (entry.name) {
+                    ANDROID_MANIFEST_FILE_NAME -> {
+                        if (manifestEntry != null) {
+                            throw IOException("Duplicate $ANDROID_MANIFEST_FILE_NAME entry")
+                        }
+                        manifestEntry = entry
+                    }
+                    RESOURCES_ARSC_FILE_NAME -> {
+                        if (resourcesEntry != null) {
+                            throw IOException("Duplicate $RESOURCES_ARSC_FILE_NAME entry")
+                        }
+                        resourcesEntry = entry
+                    }
                 }
             }
-            return loadFromBinaryXml(inputStream, resourceTable)
+            val resolvedManifestEntry =
+                manifestEntry ?: throw IOException("Android Manifest not found")
+
+            val resourceTable = resourcesEntry?.let { entry ->
+                if (entry.size > MAX_RESOURCES_BYTES) {
+                    throw IOException(
+                        "$RESOURCES_ARSC_FILE_NAME exceeds maximum size of $MAX_RESOURCES_BYTES bytes"
+                    )
+                }
+                checkNotNull(zipFile.getInputStream(entry)) {
+                    "Failed to open ${entry.name}"
+                }.use { stream ->
+                    AndroidResourceLoader.loadResourceTable(
+                        BoundedInputStream(stream, MAX_RESOURCES_BYTES)
+                    )
+                }
+            }
+            return checkNotNull(zipFile.getInputStream(resolvedManifestEntry)) {
+                    "Failed to open ${resolvedManifestEntry.name}"
+                }
+                .use { inputStream -> loadFromBinaryXml(inputStream, resourceTable) }
         }
 
         @JvmStatic
@@ -159,43 +191,87 @@ class AndroidManifest private constructor(
             var resourcesBytes: ByteArray? = null
             var entry = baseSplitZipStream.nextEntry
             while (entry != null) {
-                if (entry.name.endsWith(ANDROID_MANIFEST_FILE_NAME)) {
-                    manifestBytes = baseSplitZipStream.readBytes()
-                } else if (entry.name.endsWith("resources.arsc")) {
-                    resourcesBytes = baseSplitZipStream.readBytes()
+                when (entry.name) {
+                    ANDROID_MANIFEST_FILE_NAME -> {
+                        if (manifestBytes != null) {
+                            throw IOException("Duplicate $ANDROID_MANIFEST_FILE_NAME entry")
+                        }
+                        manifestBytes = ByteStreams.toByteArray(
+                            BoundedInputStream(baseSplitZipStream, MAX_MOKKA_MANIFEST_BYTES)
+                        )
+                    }
+                    RESOURCES_ARSC_FILE_NAME -> {
+                        if (resourcesBytes != null) {
+                            throw IOException("Duplicate $RESOURCES_ARSC_FILE_NAME entry")
+                        }
+                        resourcesBytes = ByteStreams.toByteArray(
+                            BoundedInputStream(baseSplitZipStream, MAX_RESOURCES_BYTES)
+                        )
+                    }
                 }
                 entry = baseSplitZipStream.nextEntry
             }
             if (manifestBytes == null) {
                 throw java.lang.RuntimeException("Android Manifest not found")
             }
-            val resourceTable = resourcesBytes?.let { bytes ->
-                AndroidResourceLoader.loadResourceTable(ByteArrayInputStream(bytes))
-            }
+            val resourceTable = resourcesBytes?.let { bytes -> loadResourceTable(bytes) }
             return loadFromBinaryXml(ByteArrayInputStream(manifestBytes), resourceTable)
         }
 
-        private fun getAttribute(doc: Document, pathSpec: String): String {
-            val xPath = XPathFactory.newInstance().newXPath()
-            xPath.namespaceContext = androidNamespace
-            val expression = xPath.compile(pathSpec)
-            return expression.evaluate(doc, XPathConstants.STRING) as String
+        private fun loadResourceTable(bytes: ByteArray): ResourceTableChunk =
+            ResourceFile(bytes).chunks.firstOrNull() as? ResourceTableChunk
+                ?: throw IOException("no res table chunk")
+
+        private fun validateUniqueManifestHierarchy(doc: Document): Pair<Element?, Element?> {
+            val manifest = doc.manifestElement() ?: return null to null
+            val usesSdks = manifest.directChildElements("uses-sdk")
+            require(usesSdks.size <= 1) {
+                "Manifest must not contain multiple <uses-sdk> elements"
+            }
+            val applications = manifest.directChildElements("application")
+            require(applications.size <= 1) {
+                "Manifest must not contain multiple <application> elements"
+            }
+            val application =
+                applications.singleOrNull() ?: return usesSdks.singleOrNull() to null
+            val wffVersionProps =
+                application.directChildElements("property").filter { element ->
+                    element.androidAttributeValue("name") == DWF_PROPERTY_NAME
+                }
+            require(wffVersionProps.size <= 1) {
+                "Manifest must not contain duplicate $DWF_PROPERTY_NAME properties"
+            }
+            return usesSdks.singleOrNull() to wffVersionProps.singleOrNull()
+        }
+
+        private fun Element.androidAttributeValue(attributeName: String): String? =
+            attributes?.getNamedItemNS(ANDROID_NAMESPACE, attributeName)?.nodeValue
+
+        private fun Document.manifestElement(): Element? {
+            var child = firstChild
+            while (child != null) {
+                if (child is Element) {
+                    return child.takeIf {
+                        it.namespaceURI == null && (it.localName ?: it.tagName) == "manifest"
+                    }
+                }
+                child = child.nextSibling
+            }
+            return null
+        }
+
+        private fun Element.directChildElements(tagName: String): List<Element> = buildList {
+            var child = firstChild
+            while (child != null) {
+                if (
+                    child is Element &&
+                        child.namespaceURI == null &&
+                        (child.localName ?: child.tagName) == tagName
+                ) {
+                    add(child)
+                }
+                child = child.nextSibling
+            }
         }
     }
-}
-
-/**
- * Android namespace used for XPath querying.
- */
-private val androidNamespace = object : NamespaceContext {
-    val namespaces = mapOf("android" to "http://schemas.android.com/apk/res/android")
-
-    override fun getNamespaceURI(prefix: String?) = namespaces[prefix]
-
-    override fun getPrefix(uri: String?) = namespaces.entries.firstOrNull { it.value == uri }?.key
-
-    override fun getPrefixes(uri: String?) = namespaces.entries
-        .filter { it.value == uri }
-        .map { it.key }
-        .iterator()
 }

@@ -113,6 +113,16 @@ final class XmlParsers {
         }
     }
 
+    static Document newDocument() {
+        try {
+            DocumentBuilderFactory factory = createDocumentBuilderFactory();
+            factory.setNamespaceAware(true);
+            return factory.newDocumentBuilder().newDocument();
+        } catch (ParserConfigurationException e) {
+            throw new IllegalStateException("Failed to create DOM document", e);
+        }
+    }
+
     static Document parseDocument(byte[] xmlBytes)
             throws ParserConfigurationException, SAXException, IOException {
         return parseDocument(xmlBytes, /* allowUnboundedBuiltinEntities= */ false);

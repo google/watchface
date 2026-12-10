@@ -3,14 +3,21 @@ package com.google.wear.watchface.dfx.memory
 import com.google.common.truth.Truth.assertThat
 import com.google.devrel.gmscore.tools.apk.arsc.ResourceTableChunk
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Collections
+import java.util.Enumeration
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertThrows
 import org.junit.Assert.fail
@@ -233,6 +240,331 @@ class AndroidManifestTest {
                 tempDir.toFile().deleteRecursively()
             }
         }
+    }
+
+    @Test
+    fun loadFromMokkaZip_rejectsOversizedManifestAndIgnoresDecoyEntry() {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zout ->
+            zout.putNextEntry(ZipEntry("assets/AndroidManifest.xml"))
+            zout.write(ByteArray(32))
+            zout.closeEntry()
+
+            zout.putNextEntry(ZipEntry("AndroidManifest.xml"))
+            zout.write(ByteArray(10 * 1024 * 1024 + 1))
+            zout.closeEntry()
+        }
+
+        val error =
+            assertThrows(IOException::class.java) {
+                AndroidManifest.loadFromMokkaZip(ZipInputStream(ByteArrayInputStream(baos.toByteArray())))
+            }
+
+        assertThat(error).hasMessageThat().contains("exceeds maximum size")
+    }
+
+    @Test
+    fun loadFromApk_ignoresDecoyNestedAndroidManifest() {
+        val apkPath = Files.createTempFile("decoy-apk-", ".apk")
+        try {
+            ZipOutputStream(Files.newOutputStream(apkPath)).use { zout ->
+                zout.putNextEntry(ZipEntry("assets/AndroidManifest.xml"))
+                zout.write(ByteArray(16))
+                zout.closeEntry()
+            }
+
+            ZipFile(apkPath.toFile()).use { zipFile ->
+                val error =
+                    assertThrows(IOException::class.java) { AndroidManifest.loadFromApk(zipFile) }
+                assertThat(error).hasMessageThat().contains("Android Manifest not found")
+            }
+        } finally {
+            Files.deleteIfExists(apkPath)
+        }
+    }
+
+    @Test
+    fun loadFromApk_rejectsOversizedResourcesEntry() {
+        val sampleApk = Path.of(SAMPLE_WF_BASE_ARTIFACTS_PATH, "apk/release/sample-wf-release.apk")
+        val manifestBytes =
+            ZipFile(sampleApk.toFile()).use { zip ->
+                zip.getInputStream(zip.getEntry("AndroidManifest.xml")).use { it.readBytes() }
+            }
+        val apkPath = Files.createTempFile("oversized-arsc-", ".apk")
+        try {
+            ZipOutputStream(Files.newOutputStream(apkPath)).use { zout ->
+                zout.putNextEntry(ZipEntry("AndroidManifest.xml"))
+                zout.write(manifestBytes)
+                zout.closeEntry()
+
+                zout.putNextEntry(ZipEntry("resources.arsc"))
+                zout.write(ByteArray(16))
+                zout.closeEntry()
+            }
+
+            object : ZipFile(apkPath.toFile()) {
+                override fun entries(): Enumeration<out ZipEntry> {
+                    val overridden =
+                        super.entries().asSequence().map { entry ->
+                            if (entry.name == "resources.arsc") {
+                                ZipEntry(entry).apply { size = 300L * 1024L * 1024L + 1L }
+                            } else {
+                                entry
+                            }
+                        }.toList()
+                    return Collections.enumeration(overridden)
+                }
+            }.use { zipFile ->
+                val error =
+                    assertThrows(IOException::class.java) { AndroidManifest.loadFromApk(zipFile) }
+                assertThat(error).hasMessageThat().contains("exceeds maximum size")
+            }
+        } finally {
+            Files.deleteIfExists(apkPath)
+        }
+    }
+
+    @Test
+    fun loadFromApk_rejectsDuplicateManifestEntry() {
+        val apkPath = Files.createTempFile("dup-manifest-apk-", ".apk")
+        val placeholderName = "AndroidManifest.xm2"
+        val manifestName = "AndroidManifest.xml"
+        try {
+            val baos = ByteArrayOutputStream()
+            ZipOutputStream(baos).use { zout ->
+                zout.putNextEntry(ZipEntry(manifestName))
+                zout.write(ByteArray(16))
+                zout.closeEntry()
+
+                zout.putNextEntry(ZipEntry(placeholderName))
+                zout.write(ByteArray(16))
+                zout.closeEntry()
+            }
+            Files.write(
+                apkPath,
+                String(baos.toByteArray(), StandardCharsets.ISO_8859_1)
+                    .replace(placeholderName, manifestName)
+                    .toByteArray(StandardCharsets.ISO_8859_1),
+            )
+
+            ZipFile(apkPath.toFile()).use { zipFile ->
+                val error =
+                    assertThrows(IOException::class.java) { AndroidManifest.loadFromApk(zipFile) }
+                assertThat(error).hasMessageThat().contains("Duplicate $manifestName")
+            }
+        } finally {
+            Files.deleteIfExists(apkPath)
+        }
+    }
+
+    @Test
+    fun loadFromApk_rejectsDuplicateResourcesEntry() {
+        val apkPath = Files.createTempFile("dup-arsc-apk-", ".apk")
+        val placeholderName = "resources.ars2"
+        val resourcesName = "resources.arsc"
+        try {
+            val baos = ByteArrayOutputStream()
+            ZipOutputStream(baos).use { zout ->
+                zout.putNextEntry(ZipEntry("AndroidManifest.xml"))
+                zout.write(ByteArray(16))
+                zout.closeEntry()
+
+                zout.putNextEntry(ZipEntry(resourcesName))
+                zout.write(ByteArray(16))
+                zout.closeEntry()
+
+                zout.putNextEntry(ZipEntry(placeholderName))
+                zout.write(ByteArray(16))
+                zout.closeEntry()
+            }
+            Files.write(
+                apkPath,
+                String(baos.toByteArray(), StandardCharsets.ISO_8859_1)
+                    .replace(placeholderName, resourcesName)
+                    .toByteArray(StandardCharsets.ISO_8859_1),
+            )
+
+            ZipFile(apkPath.toFile()).use { zipFile ->
+                val error =
+                    assertThrows(IOException::class.java) { AndroidManifest.loadFromApk(zipFile) }
+                assertThat(error).hasMessageThat().contains("Duplicate $resourcesName")
+            }
+        } finally {
+            Files.deleteIfExists(apkPath)
+        }
+    }
+
+    @Test
+    fun loadFromDocument_ignoresMisplacedUsesSdkAndUsesDefaults() {
+        val misplacedUsesSdkXml =
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <application>
+                    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
+                    <property
+                        android:name="com.google.wear.watchface.format.version"
+                        android:value="2" />
+                </application>
+            </manifest>
+            """
+                .trimIndent()
+        val manifest =
+            AndroidManifest.loadFromDocument(
+                XmlParsers.parseDocument(misplacedUsesSdkXml.toByteArray())
+            )
+        assertThat(manifest.wffVersion).isEqualTo(2)
+        assertThat(manifest.minSdkVersion).isEqualTo(1)
+        assertThat(manifest.targetSdkVersion).isEqualTo(1)
+    }
+
+    @Test
+    fun loadFromDocument_rejectsMisplacedWffVersionProperty() {
+        val misplacedPropertyXml =
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <uses-sdk android:minSdkVersion="34" />
+                <property
+                    android:name="com.google.wear.watchface.format.version"
+                    android:value="2" />
+                <application />
+            </manifest>
+            """
+                .trimIndent()
+        val misplacedDoc = XmlParsers.parseDocument(misplacedPropertyXml.toByteArray())
+        assertThrows(NumberFormatException::class.java) {
+            AndroidManifest.loadFromDocument(misplacedDoc)
+        }
+    }
+
+    @Test
+    fun loadFromDocument_rejectsDuplicateUsesSdkApplicationAndWffProperty() {
+        val duplicateUsesSdkXml =
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <uses-sdk android:minSdkVersion="34" />
+                <uses-sdk android:minSdkVersion="30" />
+                <application>
+                    <property
+                        android:name="com.google.wear.watchface.format.version"
+                        android:value="2" />
+                </application>
+            </manifest>
+            """
+                .trimIndent()
+        val dupUsesSdkErr =
+            assertThrows(IllegalArgumentException::class.java) {
+                AndroidManifest.loadFromDocument(
+                    XmlParsers.parseDocument(duplicateUsesSdkXml.toByteArray())
+                )
+            }
+        assertThat(dupUsesSdkErr).hasMessageThat().contains("multiple <uses-sdk>")
+
+        val duplicateAppXml =
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <uses-sdk android:minSdkVersion="34" />
+                <application>
+                    <property
+                        android:name="com.google.wear.watchface.format.version"
+                        android:value="2" />
+                </application>
+                <application />
+            </manifest>
+            """
+                .trimIndent()
+        val dupAppErr =
+            assertThrows(IllegalArgumentException::class.java) {
+                AndroidManifest.loadFromDocument(
+                    XmlParsers.parseDocument(duplicateAppXml.toByteArray())
+                )
+            }
+        assertThat(dupAppErr).hasMessageThat().contains("multiple <application>")
+
+        val duplicatePropertyXml =
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <uses-sdk android:minSdkVersion="34" />
+                <application>
+                    <property
+                        android:name="com.google.wear.watchface.format.version"
+                        android:value="2" />
+                    <property
+                        android:name="com.google.wear.watchface.format.version"
+                        android:value="1" />
+                </application>
+            </manifest>
+            """
+                .trimIndent()
+        val dupPropErr =
+            assertThrows(IllegalArgumentException::class.java) {
+                AndroidManifest.loadFromDocument(
+                    XmlParsers.parseDocument(duplicatePropertyXml.toByteArray())
+                )
+            }
+        assertThat(dupPropErr)
+            .hasMessageThat()
+            .contains("duplicate com.google.wear.watchface.format.version")
+    }
+
+    @Test
+    fun loadFromMokkaZip_rejectsDuplicateManifestAndResourcesEntries() {
+        val manifestName = "AndroidManifest.xml"
+        val placeholderManifest = "AndroidManifest.xm2"
+        val dupManifestZipBytes =
+            ByteArrayOutputStream().also { baos ->
+                ZipOutputStream(baos).use { zout ->
+                    zout.putNextEntry(ZipEntry(manifestName))
+                    zout.write(ByteArray(16))
+                    zout.closeEntry()
+                    zout.putNextEntry(ZipEntry(placeholderManifest))
+                    zout.write(ByteArray(16))
+                    zout.closeEntry()
+                }
+            }.let { baos ->
+                String(baos.toByteArray(), StandardCharsets.ISO_8859_1)
+                    .replace(placeholderManifest, manifestName)
+                    .toByteArray(StandardCharsets.ISO_8859_1)
+            }
+        val dupManifestErr =
+            assertThrows(IOException::class.java) {
+                AndroidManifest.loadFromMokkaZip(
+                    ZipInputStream(ByteArrayInputStream(dupManifestZipBytes))
+                )
+            }
+        assertThat(dupManifestErr).hasMessageThat().contains("Duplicate $manifestName")
+
+        val resourcesName = "resources.arsc"
+        val placeholderResources = "resources.ars2"
+        val dupResourcesZipBytes =
+            ByteArrayOutputStream().also { baos ->
+                ZipOutputStream(baos).use { zout ->
+                    zout.putNextEntry(ZipEntry(manifestName))
+                    zout.write(ByteArray(16))
+                    zout.closeEntry()
+                    zout.putNextEntry(ZipEntry(resourcesName))
+                    zout.write(ByteArray(16))
+                    zout.closeEntry()
+                    zout.putNextEntry(ZipEntry(placeholderResources))
+                    zout.write(ByteArray(16))
+                    zout.closeEntry()
+                }
+            }.let { baos ->
+                String(baos.toByteArray(), StandardCharsets.ISO_8859_1)
+                    .replace(placeholderResources, resourcesName)
+                    .toByteArray(StandardCharsets.ISO_8859_1)
+            }
+        val dupResourcesErr =
+            assertThrows(IOException::class.java) {
+                AndroidManifest.loadFromMokkaZip(
+                    ZipInputStream(ByteArrayInputStream(dupResourcesZipBytes))
+                )
+            }
+        assertThat(dupResourcesErr).hasMessageThat().contains("Duplicate $resourcesName")
     }
 
     private fun getResourceId(table: ResourceTableChunk, typeName: String, entryName: String): Int {
