@@ -28,6 +28,7 @@ jobs:
       packages: write
     outputs:
       release_changed: ${{ steps.ver.outputs.release_changed }}
+      release: ${{ steps.ver.outputs.release }}
     env:
       GITHUB_PACKAGES_URL: "https://maven.pkg.github.com/google/watchface"
       GITHUB_PACKAGES_USER: "x-oauth-basic"
@@ -129,3 +130,4 @@ jobs:
     with:
       release_git_sha: '${{ github.sha }}'
       release_name: 'release'
+      publish_version: ${{ needs.publish_libraries.outputs.release }}

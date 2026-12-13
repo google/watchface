@@ -15,40 +15,73 @@ on:
       release_name:
         type: string
         required: true
+      publish_version:
+        type: string
+        description: Optional version override passed as -PpublishVersion (defaults to release= from version.txt when release_name is 'release', otherwise snapshot=).
+        required: false
+        default: ''
 
-permissions:
-  contents: write
-  packages: write
+permissions: {}
 
 jobs:
   build_memory_footprint:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout project
-        uses: actions/checkout@v3
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ inputs.release_git_sha }}
+          persist-credentials: false
       - name: Set up JDK 17
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: "17"
           distribution: "corretto"
           architecture: "x64"
       - name: Get project hash
         run: |
-          git_hash=$(git rev-parse --short "$GITHUB_SHA")
-          echo "git_hash=$git_hash" >> $GITHUB_ENV
+          git_hash=$(git rev-parse --short HEAD)
+          echo "git_hash=$git_hash" >> "$GITHUB_ENV"
+      - name: Resolve version
+        id: ver
+        env:
+          PUBLISH_VERSION: ${{ inputs.publish_version }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+        run: |
+          publish_version="$PUBLISH_VERSION"
+          if [[ -z "$publish_version" && "$RELEASE_NAME" == "release" ]]; then
+            version_file="play-validations/memory-footprint/version.txt"
+            if [[ -f "$version_file" ]]; then
+              publish_version=$(grep -E '^release=' "$version_file" | head -n1 | cut -d'=' -f2- | tr -d '[:space:]' || true)
+            fi
+          fi
+          echo "publish_version=$publish_version" >> "$GITHUB_OUTPUT"
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Build memory-footprint.jar
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          build-root-directory: play-validations
-          arguments: memory-footprint:build -Dmemory-footprint.git_hash=${{ env.git_hash }}
+        working-directory: play-validations
+        env:
+          GIT_HASH: ${{ env.git_hash }}
+          PUBLISH_VERSION: ${{ steps.ver.outputs.publish_version }}
+        run: |
+          gradle_args=(memory-footprint:build "-Dmemory-footprint.git_hash=$GIT_HASH")
+          if [[ -n "$PUBLISH_VERSION" ]]; then
+            gradle_args+=("-PpublishVersion=$PUBLISH_VERSION")
+          fi
+          ./gradlew "${gradle_args[@]}"
       - name: Build wff-validator
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          build-root-directory: play-validations
-          arguments: validator:build
+        working-directory: play-validations
+        env:
+          PUBLISH_VERSION: ${{ steps.ver.outputs.publish_version }}
+        run: |
+          gradle_args=(validator:build)
+          if [[ -n "$PUBLISH_VERSION" ]]; then
+            gradle_args+=("-PpublishVersion=$PUBLISH_VERSION")
+          fi
+          ./gradlew "${gradle_args[@]}"
       - name: Copy LICENSE files
         run: |
           mv LICENSE.txt memory-footprint_LICENSE.txt
@@ -58,7 +91,7 @@ jobs:
           cd third_party/wff/specification/documents/
           zip -r wff-xsd.zip *
       - name: Release all jars
-        uses: "marvinpinto/action-automatic-releases@latest"
+        uses: marvinpinto/action-automatic-releases@d68defdd11f9dcc7f52f35c1b7c236ee7513bcc1 # latest
         with:
           repo_token: "${{ secrets.GITHUB_TOKEN }}"
           automatic_release_tag: "${{ inputs.release_name }}"
