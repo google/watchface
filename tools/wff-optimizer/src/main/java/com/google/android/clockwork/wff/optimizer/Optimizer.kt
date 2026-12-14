@@ -17,12 +17,17 @@
 package com.google.android.clockwork.wff.optimizer
 
 import java.io.File
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.Transformer
 import javax.xml.transform.TransformerFactory
 import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
 import org.w3c.dom.Document
 import org.w3c.dom.Element
+import org.xml.sax.SAXException
+import org.xml.sax.SAXParseException
 
 class Optimizer(val document: Document, val settings: Settings) {
     val bitmapFonts = BitmapFonts()
@@ -51,6 +56,44 @@ class Optimizer(val document: Document, val settings: Settings) {
     }
 
     companion object {
+        private const val DISALLOW_DOCTYPE_DECL_FEATURE =
+            "http://apache.org/xml/features/disallow-doctype-decl"
+        private const val EXTERNAL_GENERAL_ENTITIES_FEATURE =
+            "http://xml.org/sax/features/external-general-entities"
+        private const val EXTERNAL_PARAMETER_ENTITIES_FEATURE =
+            "http://xml.org/sax/features/external-parameter-entities"
+        private const val LOAD_EXTERNAL_DTD_FEATURE =
+            "http://apache.org/xml/features/nonvalidating/load-external-dtd"
+
+        private fun createSecureDocumentBuilder(): DocumentBuilder =
+            DocumentBuilderFactory.newDefaultInstance()
+                .apply {
+                    setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+                    setFeature(DISALLOW_DOCTYPE_DECL_FEATURE, true)
+                    setFeature(EXTERNAL_GENERAL_ENTITIES_FEATURE, false)
+                    setFeature(EXTERNAL_PARAMETER_ENTITIES_FEATURE, false)
+                    setFeature(LOAD_EXTERNAL_DTD_FEATURE, false)
+                    setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+                    setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+                    isXIncludeAware = false
+                    isExpandEntityReferences = false
+                }
+                .newDocumentBuilder()
+                .apply {
+                    setEntityResolver { _, _ ->
+                        throw SAXException("External entity resolution is disallowed")
+                    }
+                }
+
+        private fun createSecureTransformer(): Transformer =
+            TransformerFactory.newDefaultInstance()
+                .apply {
+                    setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+                    setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+                    setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "")
+                }
+                .newTransformer()
+
         /**
          * Applies the following optimizations:
          * 1. Crops and resizes BitmapFonts, adding margins to the Character tag to ensure
@@ -61,8 +104,11 @@ class Optimizer(val document: Document, val settings: Settings) {
          * 4. Deduplicates image resources
          */
         fun optimize(xmlFile: File, settings: Settings) {
-            val builder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            val builder = createSecureDocumentBuilder()
             val document = builder.parse(xmlFile)
+            if (document.doctype != null) {
+                throw SAXParseException("DOCTYPE is disallowed", null)
+            }
             document.getDocumentElement().normalize()
             val optimizer = Optimizer(document, settings)
             optimizer.walkTree()
@@ -75,7 +121,7 @@ class Optimizer(val document: Document, val settings: Settings) {
                 saveNeed = true
             }
             if (saveNeed) {
-                val transformer = TransformerFactory.newInstance().newTransformer()
+                val transformer = createSecureTransformer()
                 val source = DOMSource(document)
                 val result = StreamResult(xmlFile)
                 transformer.transform(source, result)
