@@ -58,7 +58,7 @@ def versionProps = new Properties()
 if (versionFile.exists()) {
     versionFile.withInputStream { versionProps.load(it) }
 }
-def libVersion = findProperty('publishVersion')?.toString()
+def libVersion = findProperty('publishVersion')?.toString()?.trim()
     ?: versionProps.getProperty('snapshot', '1.8.0-SNAPSHOT')
 
 def libModules = List.of("validator", "memory-footprint")
