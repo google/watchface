@@ -91,15 +91,48 @@ jobs:
           cd third_party/wff/specification/documents/
           zip -r wff-xsd.zip *
       - name: Release all jars
-        uses: marvinpinto/action-automatic-releases@d68defdd11f9dcc7f52f35c1b7c236ee7513bcc1 # latest
-        with:
-          repo_token: "${{ secrets.GITHUB_TOKEN }}"
-          automatic_release_tag: "${{ inputs.release_name }}"
-          prerelease: false
-          title: "Memory Footprint Build"
-          files: |
-            memory-footprint_LICENSE.txt
-            wff-validator_LICENSE.txt
-            **/memory-footprint.jar
-            **/wff-validator.jar
-            **/wff-xsd.zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+        run: |
+          set -euo pipefail
+          assets=(
+            "memory-footprint_LICENSE.txt"
+            "wff-validator_LICENSE.txt"
+            "play-validations/memory-footprint/build/libs/memory-footprint.jar"
+            "third_party/wff/specification/validator/build/libs/wff-validator.jar"
+            "third_party/wff/specification/documents/wff-xsd.zip"
+          )
+          for asset in "${assets[@]}"; do
+            if [[ ! -f "$asset" ]]; then
+              echo "Error: expected release asset not found: $asset" >&2
+              exit 1
+            fi
+          done
+
+          target_sha=$(git rev-parse HEAD)
+          notes=$(git log -1 --format='## Commit%n- %h: %s (%an)')
+
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_NAME" >/dev/null 2>&1; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$RELEASE_NAME" \
+              -f sha="$target_sha" -F force=true
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$RELEASE_NAME" -f sha="$target_sha"
+          fi
+
+          if gh release view "$RELEASE_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Memory Footprint Build" \
+              --notes "$notes" \
+              --prerelease=false
+          else
+            gh release create "$RELEASE_NAME" "${assets[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$target_sha" \
+              --title "Memory Footprint Build" \
+              --notes "$notes" \
+              --prerelease=false
+          fi
