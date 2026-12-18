@@ -1,7 +1,9 @@
 package com.google.wear.watchface.dfx.memory
 
 import com.google.wear.watchface.dfx.memory.ImageProcessor.ImageData
+import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.io.SequenceInputStream
 import javax.imageio.ImageIO
 
 /** JVM-specific implementation of ImageProcessor using AWT and ImageIO. */
@@ -18,7 +20,33 @@ class JvmImageProcessor(private val evaluationSettings: EvaluationSettings) : Im
         }
 
         val reader = imageReaders.next()
-        reader.input = imageInputStream
+        if (reader.formatName.equals("webp", ignoreCase = true)) {
+            // TwelveMonkeys' WebPImageReader (LSBBitReader.resetBuffer / refillBuffer) calls
+            // imageInput.readLong() (8 bytes) when initializing or refilling its bit buffer, and
+            // its EOFException fallback in resetBuffer() calls refillBuffer() which immediately
+            // calls readLong() again without guarding EOF. Valid lossless (VP8L) WebP files with
+            // fewer than 8 bytes remaining in the bitstream (e.g., tiny 28-32 byte images)
+            // therefore throw EOFException. Appending 8 trailing zero bytes satisfies the 8-byte
+            // lookahead without altering WebP's length-delimited RIFF/VP8L chunks or pixels.
+            imageInputStream.seek(0)
+            val rewoundStream =
+                object : InputStream() {
+                    override fun read(): Int = imageInputStream.read()
+
+                    override fun read(b: ByteArray, off: Int, len: Int): Int =
+                        imageInputStream.read(b, off, len)
+
+                    override fun close() = imageInputStream.close()
+                }
+            val paddedWebpStream =
+                SequenceInputStream(
+                    rewoundStream,
+                    ByteArrayInputStream(ByteArray(WEBP_EOF_PADDING_BYTES)),
+                )
+            reader.input = ImageIO.createImageInputStream(paddedWebpStream)
+        } else {
+            reader.input = imageInputStream
+        }
 
         return object : ImageProcessor.ImageReader {
             override fun getWidth(imageIndex: Int) = reader.getWidth(imageIndex)
@@ -57,5 +85,9 @@ class JvmImageProcessor(private val evaluationSettings: EvaluationSettings) : Im
                 }
             }
         }
+    }
+
+    companion object {
+        private const val WEBP_EOF_PADDING_BYTES = 8
     }
 }
