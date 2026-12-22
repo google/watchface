@@ -225,6 +225,9 @@ class AmbientMemoryFootprintCalculator {
 
         /** Visits {@code node} and returns true if it should be called for any child nodes. */
         private boolean visit(Node node) {
+            if (node.getNodeType() != Node.ELEMENT_NODE) {
+                return false;
+            }
             String nodeName = node.getNodeName();
             if (nodeName.equals("BooleanConfiguration") || nodeName.equals("ListConfiguration")) {
                 processConfiguration(node);
@@ -290,6 +293,9 @@ class AmbientMemoryFootprintCalculator {
             NodeList childNodes = node.getChildNodes();
             for (int i = 0; i < childNodes.getLength(); i++) {
                 Node child = childNodes.item(i);
+                if (child.getNodeType() != Node.ELEMENT_NODE) {
+                    continue;
+                }
                 switch (child.getNodeName()) {
                     case "BooleanOption":
                     case "ListOption":
@@ -359,6 +365,9 @@ class AmbientMemoryFootprintCalculator {
             NodeList childNodes = node.getChildNodes();
             for (int i = 0; i < childNodes.getLength(); i++) {
                 Node child = childNodes.item(i);
+                if (child.getNodeType() != Node.ELEMENT_NODE) {
+                    continue;
+                }
                 if (child.getNodeName().equals("Transform")) {
                     if (!getNodeAttribute(child, "target").orElse("").equals("angle")) {
                         continue;

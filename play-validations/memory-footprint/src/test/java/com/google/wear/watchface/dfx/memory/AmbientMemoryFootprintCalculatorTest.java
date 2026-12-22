@@ -5,6 +5,8 @@ import static com.google.wear.watchface.dfx.memory.EvaluationSettings.parseFromA
 
 import com.google.common.collect.ImmutableMap;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.Map;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
@@ -478,6 +480,84 @@ public class AmbientMemoryFootprintCalculatorTest {
                         .computeAmbientMemoryFootprint(TEST_WIDTH, TEST_HEIGHT);
 
         assertThat(result).isEqualTo(0);
+    }
+
+    @Test
+    public void computeAmbientMemoryFootprint_ignoresClockProcessingInstructions()
+            throws Exception {
+        String xml =
+                "<WatchFace width=\"450\" height=\"450\"><Scene><?AnalogClock"
+                    + " decoy1?><?DigitalClock decoy2?><AnalogClock x=\"0\" y=\"0\" width=\"450\""
+                    + " height=\"450\"><HourHand resource=\"hand\" x=\"0\" y=\"0\" width=\"10\""
+                    + " height=\"10\" /></AnalogClock></Scene></WatchFace>";
+        Document document = XmlParsers.parseDocument(xml.getBytes(StandardCharsets.UTF_8));
+
+        Map<String, DrawableResourceDetails> resourceMap = new HashMap<>();
+        resourceMap.put(
+                "hand",
+                DrawableResourceDetails.builder()
+                        .setName("hand")
+                        .setNumberOfImages(1)
+                        .setBiggestFrameFootprintBytes(4096)
+                        .setWidth(32)
+                        .setHeight(32)
+                        .setCanUseRGB565(false)
+                        .build());
+
+        EvaluationSettings settings =
+                new EvaluationSettings(
+                        "",
+                        /* applyV1OffloadLimitations= */ true,
+                        /* estimateOptimization= */ false);
+        long footprint =
+                new AmbientMemoryFootprintCalculator(document, resourceMap, settings)
+                        .computeAmbientMemoryFootprint(450, 450);
+
+        assertThat(footprint).isEqualTo(4096L);
+    }
+
+    @Test
+    public void processConfiguration_ignoresProcessingInstructionsMatchingOptionNames()
+            throws Exception {
+        String xml =
+                "<WatchFace width=\"450\" height=\"450\">"
+                        + "<UserConfigurations>"
+                        + "<BooleanConfiguration id=\"b1\" displayName=\"b1\""
+                        + " defaultValue=\"TRUE\" />"
+                        + "</UserConfigurations>"
+                        + "<Scene>"
+                        + "<BooleanConfiguration id=\"b1\">"
+                        + "<?BooleanOption decoy?>"
+                        + "<?ListOption decoy?>"
+                        + "<BooleanOption id=\"TRUE\">"
+                        + "<AnalogClock x=\"0\" y=\"0\" width=\"450\" height=\"450\">"
+                        + "<HourHand resource=\"hand\" x=\"0\" y=\"0\" width=\"10\""
+                        + " height=\"10\" />"
+                        + "</AnalogClock>"
+                        + "</BooleanOption>"
+                        + "</BooleanConfiguration>"
+                        + "</Scene>"
+                        + "</WatchFace>";
+        Document document = XmlParsers.parseDocument(xml.getBytes(StandardCharsets.UTF_8));
+
+        Map<String, DrawableResourceDetails> resourceMap = new HashMap<>();
+        resourceMap.put(
+                "hand",
+                DrawableResourceDetails.builder()
+                        .setName("hand")
+                        .setNumberOfImages(1)
+                        .setBiggestFrameFootprintBytes(4096)
+                        .setWidth(32)
+                        .setHeight(32)
+                        .setCanUseRGB565(false)
+                        .build());
+
+        long footprint =
+                new AmbientMemoryFootprintCalculator(
+                                document, resourceMap, new EvaluationSettings(""))
+                        .computeAmbientMemoryFootprint(450, 450);
+
+        assertThat(footprint).isEqualTo(4096L);
     }
 
     DrawableResourceDetails resDetails(String name, long size) {
