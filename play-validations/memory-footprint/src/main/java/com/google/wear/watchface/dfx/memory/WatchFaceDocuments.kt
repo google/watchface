@@ -19,8 +19,8 @@ package com.google.wear.watchface.dfx.memory
 import org.w3c.dom.Document
 import org.w3c.dom.Node
 import java.util.Optional
-import java.util.stream.IntStream
 import java.util.stream.Stream
+import kotlin.streams.asStream
 
 object WatchFaceDocuments {
     @JvmStatic
@@ -74,10 +74,8 @@ object WatchFaceDocuments {
 
     /** Stream all children of an XML node. */
     @JvmStatic
-    fun childrenStream(node: Node): Stream<Node> {
-        return IntStream.range(0, node.childNodes.length)
-            .mapToObj { index -> node.childNodes.item(index) }
-    }
+    fun childrenStream(node: Node): Stream<Node> =
+        generateSequence(node.firstChild) { it.nextSibling }.asStream()
 
     /** Safely get an attribute from the given node. Returns null if no such attribute exists. */
     @JvmStatic
