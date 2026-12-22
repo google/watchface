@@ -177,6 +177,25 @@ public class WatchFaceResourceCollectorTest {
         assertThat(resources).containsExactly(WatchFaceData.SYSTEM_DEFAULT_FONT, "inline_img");
     }
 
+    @Test
+    public void collectResources_collectsPhotosDefaultImageAndSequenceImagesThumbnail()
+            throws Exception {
+        String xml =
+                "<WatchFace width=\"450\" height=\"450\"><Scene><PartImage x=\"0\" y=\"0\""
+                    + " width=\"450\" height=\"450\"><Photos source=\"[CONFIGURATION.photos]\""
+                    + " defaultImageResource=\"photo_default\" /></PartImage><PartAnimatedImage"
+                    + " x=\"0\" y=\"0\" width=\"100\" height=\"100\"><SequenceImages"
+                    + " thumbnail=\"seq_thumb\"><Image resource=\"seq_frame_1\" /></SequenceImages>"
+                    + "</PartAnimatedImage></Scene></WatchFace>";
+        Document doc = XmlParsers.parseDocument(xml.getBytes(StandardCharsets.UTF_8));
+        WatchFaceResourceCollector collector =
+                new WatchFaceResourceCollector(doc, new HashMap<>(), getTestEvaluationSettings());
+
+        Set<String> resources = collector.collectResources(getNodeByXpath(doc, "/WatchFace/Scene"));
+
+        assertThat(resources).containsExactly("photo_default", "seq_thumb", "seq_frame_1");
+    }
+
     private Document readDocument(String documentPath) throws Exception {
         try (InputStream is = getClass().getResourceAsStream(documentPath)) {
             return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(is);

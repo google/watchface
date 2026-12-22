@@ -86,6 +86,8 @@ class WatchFaceResourceCollector {
             return collectBitmapFontResources(currentNode, variant);
         } else if (isLeafNodeWithResource(currentNode)) {
             return collectLeafNodeResourceReferences(currentNode);
+        } else if (isSequenceImages(currentNode)) {
+            return collectSequenceImagesResources(currentNode, variant);
         } else {
             return collectChildrenResources(currentNode, variant);
         }
@@ -143,6 +145,19 @@ class WatchFaceResourceCollector {
     }
 
     /**
+     * Collects the resources referenced by a SequenceImages node, including its optional thumbnail
+     * attribute and child Image elements.
+     */
+    private Set<String> collectSequenceImagesResources(
+            Node currentNode, VariantConfigValue variant) {
+        Set<String> resources = new HashSet<>(collectChildrenResources(currentNode, variant));
+        getNodeAttribute(currentNode, "thumbnail")
+                .filter(this::resourceIsValid)
+                .ifPresent(resources::add);
+        return resources;
+    }
+
+    /**
      * Collects the drawable resource referenced by the current leaf node. A leaf node is a node
      * that contains a resource reference and does not contain any children with resource
      * references.
@@ -154,6 +169,9 @@ class WatchFaceResourceCollector {
                 .filter(this::resourceIsValid)
                 .ifPresent(resourceReferences::add);
         getNodeAttribute(currentNode, "thumbnail")
+                .filter(this::resourceIsValid)
+                .ifPresent(resourceReferences::add);
+        getNodeAttribute(currentNode, "defaultImageResource")
                 .filter(this::resourceIsValid)
                 .ifPresent(resourceReferences::add);
         return resourceReferences;
@@ -177,6 +195,10 @@ class WatchFaceResourceCollector {
                 .collect(toSet());
     }
 
+    private static boolean isSequenceImages(Node currentNode) {
+        return currentNode.getNodeName().equals("SequenceImages");
+    }
+
     /** Checks if the current node is a leaf node that uses a drawable asset. */
     private static boolean isLeafNodeWithResource(Node currentNode) {
         String nodeName = currentNode.getNodeName();
@@ -186,7 +208,8 @@ class WatchFaceResourceCollector {
                 || nodeName.equals("InlineImage")
                 || nodeName.equals("Thumbnail")
                 || nodeName.equals("MinuteHand")
-                || nodeName.equals("SecondHand");
+                || nodeName.equals("SecondHand")
+                || nodeName.equals("Photos");
     }
 
     private static Map<String, Node> parseBitmapFontDefinitions(
