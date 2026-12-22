@@ -4,6 +4,7 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Set;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -151,6 +152,29 @@ public class WatchFaceResourceCollectorTest {
                         sceneNode, VariantConfigValue.ambient(getTestEvaluationSettings()));
 
         assertThat(analogClockResources).containsExactly("hour-hand", "minute-hand");
+    }
+
+    @Test
+    public void collectResources_collectsInlineImageChildrenUnderFont() throws Exception {
+        String xml =
+                "<WatchFace width=\"450\" height=\"450\">"
+                        + "<Scene>"
+                        + "<PartText x=\"0\" y=\"0\" width=\"100\" height=\"100\">"
+                        + "<Text>"
+                        + "<Font family=\"SYNC_TO_DEVICE\" size=\"20\">"
+                        + "<InlineImage resource=\"inline_img\" width=\"20\" height=\"20\" />"
+                        + "</Font>"
+                        + "</Text>"
+                        + "</PartText>"
+                        + "</Scene>"
+                        + "</WatchFace>";
+        Document doc = XmlParsers.parseDocument(xml.getBytes(StandardCharsets.UTF_8));
+        WatchFaceResourceCollector collector =
+                new WatchFaceResourceCollector(doc, new HashMap<>(), getTestEvaluationSettings());
+
+        Set<String> resources = collector.collectResources(getNodeByXpath(doc, "/WatchFace/Scene"));
+
+        assertThat(resources).containsExactly(WatchFaceData.SYSTEM_DEFAULT_FONT, "inline_img");
     }
 
     private Document readDocument(String documentPath) throws Exception {

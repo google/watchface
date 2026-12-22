@@ -81,7 +81,7 @@ class WatchFaceResourceCollector {
         if (variant != null && variant.isNodeSkipped(currentNode)) {
             return emptySet();
         } else if (isFont(currentNode)) {
-            return collectFontResources(currentNode);
+            return collectFontResources(currentNode, variant);
         } else if (isBitmapFont(currentNode)) {
             return collectBitmapFontResources(currentNode, variant);
         } else if (isLeafNodeWithResource(currentNode)) {
@@ -91,8 +91,8 @@ class WatchFaceResourceCollector {
         }
     }
 
-    /** Collects the resources referenced by a font. */
-    private Set<String> collectFontResources(Node currentNode) {
+    /** Collects the resources referenced by a font and any child nodes such as InlineImage. */
+    private Set<String> collectFontResources(Node currentNode, VariantConfigValue variant) {
         Optional<String> fontFamily = getNodeAttribute(currentNode, "family");
         if (!fontFamily.isPresent()) {
             throw new TestFailedException("Font in Scene does not have a family");
@@ -107,6 +107,7 @@ class WatchFaceResourceCollector {
             family = SYSTEM_DEFAULT_FONT;
         }
         resourceReferences.add(family);
+        resourceReferences.addAll(collectChildrenResources(currentNode, variant));
         return resourceReferences;
     }
 
