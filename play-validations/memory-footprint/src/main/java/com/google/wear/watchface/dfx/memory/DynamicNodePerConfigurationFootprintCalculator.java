@@ -20,7 +20,6 @@ import static com.google.common.math.LongMath.saturatedAdd;
 import static com.google.wear.watchface.dfx.memory.UserConfigValue.SupportedConfigs.isValidUserConfigNode;
 import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.childrenStream;
 import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.findSceneNode;
-import static com.google.wear.watchface.dfx.memory.WatchFaceDocuments.isDrawableNode;
 import static java.lang.Math.max;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toSet;
@@ -119,7 +118,7 @@ class DynamicNodePerConfigurationFootprintCalculator {
         if (variant.isNodeSkipped(currentNode)) {
             return 0;
         }
-        if (isDrawableNode(currentNode) && dynamicNodesToConsider.contains(currentNode)) {
+        if (dynamicNodesToConsider.contains(currentNode)) {
             return resourceCollector.collectResources(currentNode, variant).stream()
                     .mapToLong(evaluator::apply)
                     .reduce(0L, LongMath::saturatedAdd);
