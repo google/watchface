@@ -196,6 +196,72 @@ public class WatchFaceResourceCollectorTest {
         assertThat(resources).containsExactly("photo_default", "seq_thumb", "seq_frame_1");
     }
 
+    @Test
+    public void collectResources_cachesLargeBitmapFontAcrossManyReferencesAndIsolatesInlineImages()
+            throws Exception {
+        int glyphCount = 2_000;
+        int referenceCount = 2_000;
+        StringBuilder xml = new StringBuilder();
+        xml.append("<WatchFace width=\"450\" height=\"450\"><BitmapFonts>");
+        xml.append("<BitmapFont name=\"largeFont\">");
+        for (int i = 0; i < glyphCount; i++) {
+            xml.append("<Word name=\"w")
+                    .append(i)
+                    .append("\" resource=\"glyph_")
+                    .append(i)
+                    .append("\" width=\"10\" height=\"10\"/>");
+        }
+        xml.append("</BitmapFont></BitmapFonts><Scene><DigitalClock>");
+        for (int i = 0; i < referenceCount; i++) {
+            xml.append("<TimeText><BitmapFont family=\"largeFont\" size=\"20\"/></TimeText>");
+        }
+        xml.append("</DigitalClock>");
+        xml.append(
+                "<PartText name=\"with-inline\"><Text>"
+                        + "<BitmapFont family=\"largeFont\" size=\"20\">"
+                        + "<InlineImage resource=\"inline_only\"/>"
+                        + "</BitmapFont></Text></PartText>");
+        xml.append(
+                "<PartText name=\"without-inline\"><Text>"
+                        + "<BitmapFont family=\"largeFont\" size=\"20\"/>"
+                        + "</Text></PartText>");
+        xml.append("</Scene></WatchFace>");
+
+        Document document =
+                XmlParsers.parseDocument(xml.toString().getBytes(StandardCharsets.UTF_8));
+        WatchFaceResourceCollector collector =
+                new WatchFaceResourceCollector(
+                        document, new HashMap<>(), getTestEvaluationSettings());
+
+        Node sceneNode = getNodeByXpath(document, "/WatchFace/Scene");
+        Set<String> sceneResources = collector.collectResources(sceneNode);
+        assertThat(sceneResources).hasSize(glyphCount + 1);
+        assertThat(sceneResources).contains("glyph_0");
+        assertThat(sceneResources).contains("glyph_" + (glyphCount - 1));
+        assertThat(sceneResources).contains("inline_only");
+
+        Node withInlineNode =
+                getNodeByXpath(document, "/WatchFace/Scene/PartText[@name='with-inline']");
+        Set<String> withInlineResources = collector.collectResources(withInlineNode);
+        assertThat(withInlineResources).hasSize(glyphCount + 1);
+        assertThat(withInlineResources).contains("inline_only");
+
+        Node withoutInlineNode =
+                getNodeByXpath(document, "/WatchFace/Scene/PartText[@name='without-inline']");
+        Set<String> withoutInlineResources = collector.collectResources(withoutInlineNode);
+        assertThat(withoutInlineResources).hasSize(glyphCount);
+        assertThat(withoutInlineResources).doesNotContain("inline_only");
+
+        Node directBitmapFontNode =
+                getNodeByXpath(
+                        document,
+                        "/WatchFace/Scene/PartText[@name='without-inline']/Text/BitmapFont");
+        Set<String> firstDirect = collector.collectResources(directBitmapFontNode);
+        Set<String> secondDirect = collector.collectResources(directBitmapFontNode);
+        assertThat(firstDirect).hasSize(glyphCount);
+        assertThat(firstDirect).isSameInstanceAs(secondDirect);
+    }
+
     private Document readDocument(String documentPath) throws Exception {
         try (InputStream is = getClass().getResourceAsStream(documentPath)) {
             return DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(is);
