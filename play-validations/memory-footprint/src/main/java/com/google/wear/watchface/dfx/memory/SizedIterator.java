@@ -16,7 +16,9 @@
 
 package com.google.wear.watchface.dfx.memory;
 
+import com.google.common.math.LongMath;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -85,9 +87,10 @@ interface SizedIterator<T> extends Iterator<T> {
         // lazily consume each partial config from the rest iterator and append each value for the
         // current key, producing new partial configs.
         return new SizedIterator<T>() {
-            private final long size = elements.size() * iterator.getSize();
-            private Iterator<U> crtValuesIter = elements.iterator();
-            private T currentFromTail = iterator.next();
+            private final long size =
+                    LongMath.saturatedMultiply(elements.size(), iterator.getSize());
+            private Iterator<U> crtValuesIter = Collections.emptyIterator();
+            private T currentFromTail;
 
             @Override
             public long getSize() {

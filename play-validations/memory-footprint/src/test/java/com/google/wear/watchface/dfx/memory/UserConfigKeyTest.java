@@ -55,6 +55,58 @@ public class UserConfigKeyTest {
         assertEquals(9, configSetsIterator.getSize());
     }
 
+    @Test
+    public void buildConfigSet_saturatesSizeOnOverflowAndDoesNotEagerlyAdvance() {
+        Document document = XmlParsers.newDocument();
+        List<UserConfigKey> testKeys = new LinkedList<>();
+        // 2^64 overflows signed long if multiplied directly without saturation.
+        for (int i = 0; i < 65; i++) {
+            testKeys.add(buildListConfigKey(document, "l" + i, "a", "b"));
+        }
+
+        SizedIterator<UserConfigSet> configSetsIterator = UserConfigKey.buildConfigSets(testKeys);
+
+        assertEquals(Long.MAX_VALUE, configSetsIterator.getSize());
+        assertEquals(true, configSetsIterator.hasNext());
+        UserConfigSet first = configSetsIterator.next();
+        assertEquals(65, first.config.size());
+    }
+
+    @Test
+    public void combine_doesNotInvokeTailIteratorNextUntilConsumed() {
+        final int[] nextCalls = {0};
+        SizedIterator<String> tail =
+                new SizedIterator<String>() {
+                    private boolean consumed = false;
+
+                    @Override
+                    public long getSize() {
+                        return 1;
+                    }
+
+                    @Override
+                    public boolean hasNext() {
+                        return !consumed;
+                    }
+
+                    @Override
+                    public String next() {
+                        nextCalls[0]++;
+                        consumed = true;
+                        return "tail";
+                    }
+                };
+
+        SizedIterator<String> combined =
+                SizedIterator.combine(
+                        tail, Collections.singletonList("head"), (t, u) -> t + "+" + u, u -> u);
+
+        assertEquals(0, nextCalls[0]);
+        assertEquals(1, combined.getSize());
+        assertEquals("tail+head", combined.next());
+        assertEquals(1, nextCalls[0]);
+    }
+
     private <T> List<T> iteratorToList(Iterator<T> iterator) {
         return StreamSupport.stream(
                         Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED), false)

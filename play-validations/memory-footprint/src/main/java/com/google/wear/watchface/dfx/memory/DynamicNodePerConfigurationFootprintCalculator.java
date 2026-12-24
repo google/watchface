@@ -88,7 +88,9 @@ class DynamicNodePerConfigurationFootprintCalculator {
                 userConfigSplit.stream().map(UserConfigKey::buildConfigSets).collect(toList());
 
         long totalNumberOfConfigs =
-                configIterators.stream().mapToLong(SizedIterator::getSize).sum();
+                configIterators.stream()
+                        .mapToLong(SizedIterator::getSize)
+                        .reduce(0L, LongMath::saturatedAdd);
 
         if (evaluationSettings.isVerbose()) {
             System.out.printf("Watch face has %d configs%n", totalNumberOfConfigs);
