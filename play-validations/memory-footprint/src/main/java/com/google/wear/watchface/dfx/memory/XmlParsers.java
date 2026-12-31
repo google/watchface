@@ -75,6 +75,8 @@ final class XmlParsers {
     private static final String JDK_MAX_GENERAL_ENTITY_SIZE_LIMIT =
             "jdk.xml.maxGeneralEntitySizeLimit";
     private static final String JDK_TOTAL_ENTITY_SIZE_LIMIT = "jdk.xml.totalEntitySizeLimit";
+    private static final String JDK_MAX_ELEMENT_DEPTH = "jdk.xml.maxElementDepth";
+    static final int MAX_ELEMENT_DEPTH = 500;
 
     private XmlParsers() {}
 
@@ -165,6 +167,18 @@ final class XmlParsers {
                         && externalGeneralDisabled
                         && externalParameterDisabled
                         && loadExternalDtdDisabled;
+
+        if (featuresConfigured) {
+            try {
+                // Bound element nesting depth consistently across JDK versions: JDK 24+ lowered
+                // the default jdk.xml.maxElementDepth to 100 (rejecting valid WFF watch faces with
+                // >50 chained <Condition><Default> branches), while older JDKs default to 0
+                // (unlimited).
+                factory.setAttribute(JDK_MAX_ELEMENT_DEPTH, MAX_ELEMENT_DEPTH);
+            } catch (IllegalArgumentException ignored) {
+                // Ignored on parsers that do not define the JDK element depth limit attribute.
+            }
+        }
 
         if (allowUnboundedBuiltinEntities && featuresConfigured) {
             try {

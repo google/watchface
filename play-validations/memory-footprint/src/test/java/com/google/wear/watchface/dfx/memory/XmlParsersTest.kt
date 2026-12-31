@@ -114,6 +114,29 @@ class XmlParsersTest {
     }
 
     @Test
+    fun parseDocument_allowsNestedElementsAboveDefaultJdkLimitUpToMaxDepth() {
+        val depth = 150
+        val xml = nestedXml(depth).toByteArray(StandardCharsets.UTF_8)
+
+        val doc = XmlParsers.parseDocument(xml)
+
+        assertThat(doc.getElementsByTagName("n").length).isEqualTo(depth)
+    }
+
+    @Test
+    fun parseDocument_rejectsElementsExceedingMaxDepth() {
+        val xml = nestedXml(XmlParsers.MAX_ELEMENT_DEPTH + 1).toByteArray(StandardCharsets.UTF_8)
+
+        assertThrows(SAXParseException::class.java) { XmlParsers.parseDocument(xml) }
+    }
+
+    private fun nestedXml(depth: Int): String =
+        buildString {
+            repeat(depth) { append("<n>") }
+            repeat(depth) { append("</n>") }
+        }
+
+    @Test
     fun parseDocument_nonAndroidFactoryWithoutSecureFeatures_rethrowsParserConfigurationException() {
         val unsupportedJvmFactory =
             object : DocumentBuilderFactory() {
